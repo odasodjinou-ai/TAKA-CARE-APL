@@ -514,8 +514,86 @@ let completeTimer = 0;
 let hudTimer = 0;
 
 const speedo = $('#speedo');
+
+// --- Commandes de conduite à l'écran : volant (glisser pour tourner) et pédales -------------------
+const drive = { steer: 0, angle: 0, gas: 0, brake: 0, hand: false, dragging: null };
+const WHEEL_MAX = 150; // degrés de rotation max du volant
+(() => {
+  const wheel = $('#wheel');
+  const svg = wheel.querySelector('svg');
+  const angleAt = (e) => {
+    const r = wheel.getBoundingClientRect();
+    return (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
+  };
+  wheel.addEventListener('pointerdown', (e) => {
+    wheel.setPointerCapture(e.pointerId);
+    drive.dragging = { id: e.pointerId, last: angleAt(e) };
+    wheel.classList.add('drag');
+    engine.ensure();
+  });
+  wheel.addEventListener('pointermove', (e) => {
+    if (drive.dragging?.id !== e.pointerId) return;
+    const a = angleAt(e);
+    let delta = a - drive.dragging.last;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    drive.dragging.last = a;
+    drive.angle = THREE.MathUtils.clamp(drive.angle + delta, -WHEEL_MAX, WHEEL_MAX);
+  });
+  const release = () => {
+    drive.dragging = null;
+    wheel.classList.remove('drag');
+  };
+  wheel.addEventListener('pointerup', release);
+  wheel.addEventListener('pointercancel', release);
+  drive.render = (shownAngle) => (svg.style.transform = `rotate(${shownAngle}deg)`);
+
+  for (const [id, key] of [['#pedal-gas', 'gas'], ['#pedal-brake', 'brake']]) {
+    const el = $(id);
+    const down = (e) => {
+      e.preventDefault();
+      el.setPointerCapture?.(e.pointerId);
+      drive[key] = 1;
+      engine.ensure();
+    };
+    const up = () => (drive[key] = 0);
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up);
+  }
+  for (const b of document.querySelectorAll('#drive-buttons [data-act]')) {
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (b.dataset.act === 'hand') drive.hand = true;
+      if (b.dataset.act === 'horn') engine.horn();
+      if (b.dataset.act === 'exit') toggleCar();
+    });
+    const off = () => b.dataset.act === 'hand' && (drive.hand = false);
+    b.addEventListener('pointerup', off);
+    b.addEventListener('pointerleave', off);
+    b.addEventListener('pointercancel', off);
+  }
+})();
+
+function updateDriveUi(dt, steerKeys, throttleKeys) {
+  // Le volant revient au centre quand on le lâche ; au clavier, il suit la direction
+  if (!drive.dragging) {
+    const target = steerKeys * WHEEL_MAX * 0.6;
+    drive.angle += (target - drive.angle) * Math.min(1, dt * (steerKeys ? 6 : 8));
+  }
+  drive.steer = drive.angle / WHEEL_MAX;
+  drive.render(drive.angle);
+  $('#pedal-gas').classList.toggle('down', drive.gas > 0 || throttleKeys > 0);
+  $('#pedal-brake').classList.toggle('down', drive.brake > 0 || throttleKeys < 0);
+  $('#drive-buttons [data-act="hand"]').classList.toggle('on', drive.hand || keys.has('Space'));
+}
+
 function updatePlayer(dt) {
   speedo.classList.toggle('hidden', !me.inCar);
+  speedo.classList.toggle('driving', me.inCar);
+  $('#drive').classList.toggle('hidden', !me.inCar);
+  document.body.classList.toggle('in-car', me.inCar);
   const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) + joy.y;
   const side = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + joy.x;
   const colliders = activeColliders();
@@ -553,9 +631,13 @@ function updatePlayer(dt) {
     me.anim = me.speed > 5 ? 2 : me.speed > 0.3 ? 1 : 0;
   } else {
     const d = me.drive;
-    const throttle = blocked ? 0 : THREE.MathUtils.clamp(fwd, -1, 1);
-    const steer = blocked ? 0 : THREE.MathUtils.clamp(side, -1, 1);
-    const { dx, dz } = d.update(dt, { throttle, steer, handbrake: keys.has('Space') && !blocked });
+    const keyThrottle = THREE.MathUtils.clamp(fwd, -1, 1);
+    const keySteer = THREE.MathUtils.clamp(side, -1, 1);
+    updateDriveUi(dt, blocked ? 0 : keySteer, blocked ? 0 : keyThrottle);
+    // Pédales à l'écran + clavier ; volant à l'écran (qui suit aussi le clavier)
+    const throttle = blocked ? 0 : THREE.MathUtils.clamp(keyThrottle + drive.gas - drive.brake, -1, 1);
+    const steer = blocked ? 0 : THREE.MathUtils.clamp(drive.dragging ? drive.steer : keySteer || drive.steer, -1, 1);
+    const { dx, dz } = d.update(dt, { throttle, steer, handbrake: (keys.has('Space') || drive.hand) && !blocked });
     me.yaw = d.heading;
     const before = { x: me.pos.x, z: me.pos.z };
     me.pos.x += dx;
