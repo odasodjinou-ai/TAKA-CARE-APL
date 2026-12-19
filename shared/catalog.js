@@ -61,6 +61,25 @@ export function premiumPrice(profile) {
   return profile?.premium?.firstDone ? PREMIUM.renewPrice : PREMIUM.firstPrice;
 }
 
+// --- Pass VIP --------------------------------------------------------------------------
+// Acheté en Vida (donc en argent réel). Réduit le prix de tous les véhicules payés en Cauris.
+export const VIP = Object.freeze({
+  days: 30,
+  price: 150, // 150 Ʋ = 1 500 FCFA
+  carDiscount: 0.25, // −25 % sur les véhicules en Cauris
+  title: 'VIP',
+});
+
+export function isVip(profile, now = Date.now()) {
+  return !!profile?.vip?.until && profile.vip.until > now;
+}
+
+/** Prix réellement payé pour un objet (le pass VIP réduit les véhicules en Cauris). */
+export function priceFor(it, vip = false) {
+  if (vip && it.slot === 'car' && it.currency === 'cauris' && it.price > 0) return Math.round(it.price * (1 - VIP.carDiscount));
+  return it.price;
+}
+
 // --- Change Vida -> Cauris ---------------------------------------------------------------
 export const EXCHANGE = Object.freeze([
   { id: 'ex-20', vida: 20, cauris: 1000 },
@@ -124,7 +143,13 @@ export const DEFAULT_SKIN = Object.freeze({
   hat: 'none',
   car: DEFAULT_VEHICLE,
   carColor: '#dc2626',
+  body: 'm',
+  beard: 'none',
 });
+
+/** Silhouettes et barbes : choix gratuits de la garde-robe. */
+export const BODY_TYPES = Object.freeze({ m: 'Homme', f: 'Femme' });
+export const BEARDS = Object.freeze({ none: 'Aucune', stubble: 'De trois jours', goatee: 'Bouc', full: 'Barbe pleine' });
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const COLOR_FIELDS = ['tone', 'hairColor', 'topColor', 'pants', 'carColor'];
@@ -147,6 +172,11 @@ export function validateSkin(input, owned) {
     if (!ownedSet.has(id)) return { ok: false, error: `Tu ne possèdes pas « ${ITEMS[id].name} ».` };
     skin[slot] = input[slot];
   }
+  // Champs ajoutés plus tard : absents = valeur par défaut (anciens comptes)
+  skin.body = input.body ?? DEFAULT_SKIN.body;
+  skin.beard = input.beard ?? DEFAULT_SKIN.beard;
+  if (!BODY_TYPES[skin.body]) return { ok: false, error: 'Silhouette inconnue.' };
+  if (!BEARDS[skin.beard]) return { ok: false, error: 'Barbe inconnue.' };
   return { ok: true, skin };
 }
 
@@ -159,4 +189,4 @@ export function flightPrice(from, to, premium = false) {
   return premium ? Math.round(base * (1 - PREMIUM.flightDiscount)) : base;
 }
 
-export const FLIGHT_DURATION_MS = 7000;
+export const FLIGHT_DURATION_MS = 45000; // vol en cabine (le passager peut atterrir plus tôt)

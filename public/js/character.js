@@ -36,7 +36,32 @@ function taperGeo(rTop, rBottom, len) {
 }
 
 // Torse : profil de révolution (bassin → taille → poitrine → épaules), aplati d'avant en arrière
-function torsoGeo() {
+const TORSO_F = [
+  [0.0, 0.0],
+  [0.16, 0.02], // bassin plus large
+  [0.172, 0.1],
+  [0.13, 0.22], // taille marquée
+  [0.142, 0.31],
+  [0.165, 0.38], // poitrine
+  [0.158, 0.44],
+  [0.14, 0.5], // épaules plus étroites
+  [0.068, 0.545],
+  [0.0, 0.55],
+];
+function torsoGeo(female = false) {
+  if (female) {
+    const g = new THREE.LatheGeometry(TORSO_F.map(([r, y]) => new THREE.Vector2(r, y)), 24);
+    g.scale(1, 1, 0.64);
+    // Poitrine : on avance légèrement les sommets de l'avant entre 0,33 et 0,45 m
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      const z = p.getZ(i);
+      if (z > 0 && y > 0.3 && y < 0.47) p.setZ(i, z * (1 + 0.28 * Math.sin(((y - 0.3) / 0.17) * Math.PI)));
+    }
+    g.computeVertexNormals();
+    return g;
+  }
   const prof = [
     [0.0, 0.0],
     [0.15, 0.02], // bassin
@@ -65,6 +90,7 @@ function handGeo() {
 // Géométries partagées par tous les personnages
 const G = {
   torso: torsoGeo(),
+  torsoF: torsoGeo(true),
   thigh: taperGeo(0.072, 0.05, D.thigh),
   shin: taperGeo(0.05, 0.036, D.shin),
   upperArm: taperGeo(0.047, 0.037, D.upperArm),
@@ -184,7 +210,8 @@ export class Character {
     this.hairSlot = new THREE.Group();
     this.hatSlot = new THREE.Group();
     this.topSlot = new THREE.Group();
-    head.add(this.hairSlot, this.hatSlot);
+    this.beardSlot = new THREE.Group();
+    head.add(this.hairSlot, this.hatSlot, this.beardSlot);
     body.add(this.topSlot);
 
     this.setSkin(skin);
@@ -201,6 +228,20 @@ export class Character {
     // Manches longues pour le sweat, la veste, le costume et le boubou ; courtes pour le t-shirt
     const longSleeves = ['hoodie', 'jacket', 'suit', 'boubou'].includes(skin.top);
     for (const a of this.arms) a.lower.material = longSleeves ? m.top : m.skin;
+    // Silhouette : femme = épaules plus étroites, taille marquée, membres plus fins, un peu plus petite
+    const female = skin.body === 'f';
+    this.torso.geometry = female ? G.torsoF : G.torso;
+    this.arms.forEach((a, i) => {
+      a.root.position.x = (i ? 1 : -1) * (female ? 0.158 : D.shoulderX);
+      a.root.position.y = female ? D.shoulderY - 0.02 : D.shoulderY;
+      a.root.scale.set(female ? 0.86 : 1, 1, female ? 0.86 : 1);
+    });
+    this.legs.forEach((l, i) => {
+      l.root.position.x = (i ? 1 : -1) * (female ? 0.095 : D.hipX);
+      l.root.scale.set(female ? 0.92 : 1, 1, female ? 0.92 : 1);
+    });
+    this.group.scale.setScalar(female ? 0.95 : 1);
+    this.rebuild(this.beardSlot, buildBeard(skin.beard ?? 'none', m));
     this.rebuild(this.hairSlot, buildHair(skin.hair, m));
     this.rebuild(this.hatSlot, buildHat(skin.hat));
     this.rebuild(this.topSlot, buildTop(skin.top, m));
@@ -351,6 +392,35 @@ function buildHair(style, m) {
     }
     default:
       break; // rasé
+  }
+  return out;
+}
+
+// --- Barbes ----------------------------------------------------------------------------------------
+function buildBeard(style, m) {
+  if (style === 'none') return [];
+  const out = [];
+  const shell = (opacity) => {
+    // Coque qui épouse le bas du visage (mâchoire et menton)
+    const mat = opacity < 1 ? new THREE.MeshStandardMaterial({ color: m.hair.color, roughness: 0.9, transparent: true, opacity }) : m.hair;
+    // phi 0,1π → 0,9π : moitié avant ; theta : du dessous des lèvres jusqu'au menton
+    const g = new THREE.SphereGeometry(0.1, 24, 12, Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.64, Math.PI * 0.34);
+    const b = new THREE.Mesh(g, mat);
+    b.scale.set(0.97, 1.14, 1.05);
+    b.position.set(0, -0.004, 0.004);
+    return b;
+  };
+  const mustache = () => {
+    const mu = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, 0.04, 3, 8).rotateZ(Math.PI / 2), m.hair);
+    mu.position.set(0, -0.038, 0.09);
+    return mu;
+  };
+  if (style === 'stubble') out.push(shell(0.55));
+  if (style === 'full') out.push(shell(1), mustache());
+  if (style === 'goatee') {
+    const g = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8).scale(1, 1.3, 0.7), m.hair);
+    g.position.set(0, -0.085, 0.07);
+    out.push(g, mustache());
   }
   return out;
 }

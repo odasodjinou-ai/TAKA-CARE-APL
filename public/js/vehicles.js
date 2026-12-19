@@ -32,6 +32,8 @@ const BODIES = {
   wagon: { L: 4.8, W: 1.84, g: 0.17, belt: 1.0, roof: 1.5, nose: 0.66, ws: 0.95, rf: 0.1, rb: -2.05, rw: -2.25, wr: 0.33, wb: 2.85, trunk: false },
   suv: { L: 4.75, W: 1.95, g: 0.26, belt: 1.18, roof: 1.8, nose: 0.9, ws: 1.05, rf: 0.35, rb: -1.95, rw: -2.2, wr: 0.4, wb: 2.85, trunk: false, rails: true },
   pickup: { L: 5.35, W: 1.95, g: 0.28, belt: 1.15, roof: 1.85, nose: 0.95, ws: 1.15, rf: 0.55, rb: -0.55, rw: -0.62, wr: 0.41, wb: 3.2, bed: true },
+  offroad: { L: 4.3, W: 1.92, g: 0.34, belt: 1.22, roof: 1.98, nose: 1.02, ws: 0.95, rf: 0.78, rb: -1.85, rw: -2.0, wr: 0.43, wb: 2.5, trunk: false, spare: true, flares: true },
+  minivan: { L: 5.0, W: 1.95, g: 0.18, belt: 1.05, roof: 1.86, nose: 0.82, ws: 1.4, rf: 0.55, rb: -2.25, rw: -2.4, wr: 0.36, wb: 3.0, trunk: false, many: true, rails: true },
   coupe: { L: 4.55, W: 1.9, g: 0.13, belt: 0.82, roof: 1.28, nose: 0.55, ws: 0.55, rf: -0.25, rb: -1.0, rw: -1.95, wr: 0.34, wb: 2.65, trunk: true, twoDoor: true },
   super: { L: 4.6, W: 2.02, g: 0.1, belt: 0.8, roof: 1.15, nose: 0.42, ws: 0.95, rf: 0.05, rb: -0.75, rw: -1.85, wr: 0.33, wb: 2.7, trunk: true, twoDoor: true, intakes: true },
   van: { L: 5.0, W: 1.95, g: 0.2, belt: 1.12, roof: 2.15, nose: 0.95, ws: 1.95, rf: 1.55, rb: -2.45, rw: -2.5, wr: 0.36, wb: 3.1, trunk: false, many: true },
@@ -39,6 +41,8 @@ const BODIES = {
   bus: { L: 11, W: 2.5, g: 0.32, belt: 1.35, roof: 3.05, nose: 1.2, ws: 5.45, rf: 5.25, rb: -5.35, rw: -5.45, wr: 0.5, wb: 6.0, many: true, bus: true },
 };
 export function bodySpec(body) {
+  if (body === 'heli') return { L: 11, W: 2.4, wr: 0.2, wb: 3 };
+  if (body === 'plane') return { L: 11, W: 2.4, wr: 0.3, wb: 3.5 };
   return BODIES[body] ?? (body === 'moto' ? { L: 2.1, W: 0.8, wr: 0.31, wb: 1.42 } : BODIES.hatch);
 }
 
@@ -270,6 +274,14 @@ function buildCar(spec, v, paint) {
     for (const sx of [-0.6, 0.6]) put(M.plastic, box(0.05, 0.32, 0.14, sx, belt + 0.18, -L / 2 + 0.25));
   }
 
+  if (B.spare) {
+    // Roue de secours sur le hayon + élargisseurs d'ailes noirs (style baroudeur)
+    put(M.tire, WHEEL.tire.clone().scale(0.26, wr * 0.95, wr * 0.95).rotateY(Math.PI / 2).translate(0, belt - 0.05, -L / 2 - 0.16));
+    put(M.rim, WHEEL.rim.clone().scale(0.2, wr * 0.95, wr * 0.95).rotateY(Math.PI / 2).translate(0, belt - 0.05, -L / 2 - 0.16));
+    for (const z of [zf, zr]) for (const sx of [-1, 1]) put(M.plastic, box(0.12, 0.1, ra * 2 + 0.15, sx * (W / 2 + 0.03), wr + ra * 0.62, z));
+    put(M.plastic, box(W * 1.02, 0.22, 0.16, 0, g + 0.2, L / 2 + 0.02)); // pare-buffle
+  }
+
   // Fusion par matériau
   const bodyGroup = new THREE.Group();
   for (const [mat, geos] of parts) {
@@ -344,6 +356,132 @@ function buildMoto(v, paint) {
   return { bodyGroup, wheels, seat: { y: 0.88, z: -0.2 } };
 }
 
+// --- Hélicoptère ---------------------------------------------------------------------------------
+function buildHeli(v, paint) {
+  const parts = new Map();
+  const put = (mat, geo) => {
+    if (!parts.has(mat)) parts.set(mat, []);
+    parts.get(mat).push(prep(geo));
+  };
+  put(paint, new THREE.SphereGeometry(1, 28, 18).scale(1.05, 1.0, 2.0).translate(0, 1.55, 0.3)); // cabine
+  put(M.glass, new THREE.SphereGeometry(1.02, 28, 16, -Math.PI * 0.42, Math.PI * 0.84, 0.15, Math.PI * 0.5).scale(1.06, 1.0, 2.02).translate(0, 1.58, 0.33)); // verrière
+  put(paint, new THREE.CylinderGeometry(0.16, 0.38, 5.4, 14).rotateX(Math.PI / 2).translate(0, 1.85, -3.9)); // poutre de queue
+  put(paint, new THREE.BoxGeometry(0.12, 1.5, 0.9).rotateX(-0.35).translate(0, 2.4, -6.4)); // dérive
+  put(paint, new THREE.BoxGeometry(1.8, 0.08, 0.5).translate(0, 1.85, -5.8)); // stabilisateur
+  put(M.plastic, new THREE.CylinderGeometry(0.5, 0.65, 0.45, 16).translate(0, 2.65, 0.1)); // moteur
+  put(M.chrome, new THREE.CylinderGeometry(0.07, 0.07, 0.6, 8).translate(0, 3.0, 0.1)); // mât
+  for (const sx of [-1, 1]) {
+    put(M.chrome, new THREE.CylinderGeometry(0.06, 0.06, 3.4, 8).rotateX(Math.PI / 2).translate(sx * 0.95, 0.08, 0.3)); // patins
+    for (const z of [-0.5, 1.1]) put(M.chrome, beam(new THREE.Vector3(sx * 0.95, 0.08, z), new THREE.Vector3(sx * 0.6, 0.9, z), 0.06));
+  }
+  put(M.tail, new THREE.SphereGeometry(0.07, 8, 6).translate(0, 0.62, -0.8)); // feu anticollision
+  const bodyGroup = new THREE.Group();
+  for (const [mat, geos] of parts) {
+    const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
+    mesh.castShadow = true;
+    bodyGroup.add(mesh);
+  }
+  // Rotors (animés)
+  const main = new THREE.Group();
+  main.position.set(0, 3.32, 0.1);
+  for (let i = 0; i < 4; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 5.2).translate(0, 0, 2.65), M.plastic);
+    blade.rotation.y = (i * Math.PI) / 2;
+    main.add(blade);
+  }
+  main.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.15, 12), M.chrome));
+  const tail = new THREE.Group();
+  tail.position.set(0.18, 2.45, -6.5);
+  for (let i = 0; i < 2; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.3, 0.12), M.plastic);
+    blade.rotation.x = (i * Math.PI) / 2;
+    tail.add(blade);
+  }
+  bodyGroup.add(main, tail);
+  return { bodyGroup, wheels: [], seat: { y: 1.25, z: 0.8 }, rotors: { main, tail } };
+}
+
+// --- Avion privé (hélice ou réacteurs) -----------------------------------------------------------
+function buildLightPlane(v, paint) {
+  const jet = v.kmh > 400;
+  const parts = new Map();
+  const put = (mat, geo) => {
+    if (!parts.has(mat)) parts.set(mat, []);
+    parts.get(mat).push(prep(geo));
+  };
+  const white = new THREE.MeshPhysicalMaterial({ color: '#f8fafc', roughness: 0.3, metalness: 0.2, clearcoat: 0.8 });
+  const R = jet ? 0.95 : 0.7;
+  const Y = jet ? 1.65 : 1.35;
+  const len = jet ? 9.5 : 6.5;
+  put(white, new THREE.CylinderGeometry(R, R * 0.92, len, 24).rotateX(Math.PI / 2).translate(0, Y, 0));
+  put(white, new THREE.SphereGeometry(R, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, jet ? 2.4 : 1.3, 1).rotateX(Math.PI / 2).translate(0, Y, len / 2)); // nez
+  put(white, new THREE.ConeGeometry(R * 0.92, jet ? 4 : 3.2, 24).rotateX(-Math.PI / 2).scale(1, 0.7, 1).translate(0, Y + R * 0.25, -len / 2 - (jet ? 2 : 1.6)));
+  put(M.glass, new THREE.SphereGeometry(R * 0.98, 20, 10, -Math.PI * 0.4, Math.PI * 0.8, 0.2, Math.PI * 0.35).scale(1, 1, 1.6).translate(0, Y + 0.08, len / 2 - (jet ? 0.3 : 1.4)));
+  put(paint, new THREE.CylinderGeometry(R + 0.01, R * 0.93, len * 0.98, 24, 1, true, Math.PI * 0.43, Math.PI * 0.14).rotateX(Math.PI / 2).translate(0, Y, 0)); // bande déco
+  // Hublots
+  for (let i = 0; i < (jet ? 6 : 2); i++) for (const sx of [-1, 1]) put(M.glass, new THREE.SphereGeometry(0.15, 10, 8).scale(0.4, 1.2, 1).translate(sx * R * 0.98, Y + 0.2, len / 2 - 2.6 - i * 0.85));
+  // Ailes (en flèche pour le jet, droites et hautes pour l'avion à hélice)
+  const span = jet ? 12 : 11;
+  for (const sx of [-1, 1]) {
+    const wy = jet ? Y - R * 0.55 : Y + R * 0.95;
+    const wz = jet ? 0.2 : 0.8;
+    const w = new THREE.BoxGeometry(span / 2, 0.16, jet ? 1.9 : 1.5).translate((sx * span) / 4, 0, 0);
+    const tip = new THREE.BoxGeometry(0.12, jet ? 1.0 : 0.1, 0.8).translate(sx * (span / 2 - 0.05), jet ? 0.5 : 0, -0.4); // saumon
+    if (jet) {
+      w.rotateY(sx * -0.3); // aile en flèche
+      tip.rotateY(sx * -0.3);
+    }
+    put(white, w.translate(0, wy, wz));
+    put(paint, tip.translate(0, wy, wz));
+    if (!jet) put(M.chrome, beam(new THREE.Vector3(sx * 0.6, Y - R * 0.6, 0.9), new THREE.Vector3(sx * 2.6, Y + R * 0.9, 0.8), 0.07)); // haubans
+  }
+  // Empennage
+  put(paint, new THREE.BoxGeometry(0.14, jet ? 2.2 : 1.5, 1.5).rotateX(-0.45).translate(0, Y + (jet ? 1.6 : 1.1), -len / 2 - (jet ? 1.6 : 1.2)));
+  put(white, new THREE.BoxGeometry(jet ? 4.2 : 3.4, 0.1, 0.9).translate(0, jet ? Y + 2.55 : Y + 0.4, -len / 2 - (jet ? 2.1 : 1.6)));
+  if (jet) for (const sx of [-1, 1]) {
+    put(M.chrome, new THREE.CylinderGeometry(0.45, 0.4, 2.4, 18).rotateX(Math.PI / 2).translate(sx * (R + 0.55), Y + 0.35, -len / 2 + 0.6)); // réacteurs
+    put(M.plastic, new THREE.CylinderGeometry(0.38, 0.38, 0.05, 18).rotateX(Math.PI / 2).translate(sx * (R + 0.55), Y + 0.35, -len / 2 + 1.82));
+  }
+  const bodyGroup = new THREE.Group();
+  for (const [mat, geos] of parts) {
+    const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
+    mesh.castShadow = true;
+    bodyGroup.add(mesh);
+  }
+  // Hélice
+  let prop = null;
+  if (!jet) {
+    prop = new THREE.Group();
+    prop.position.set(0, Y, len / 2 + 0.95);
+    prop.add(new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 14).rotateX(Math.PI / 2), M.chrome));
+    for (let i = 0; i < 2; i++) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.9, 0.04), M.plastic);
+      b.rotation.z = (i * Math.PI) / 2 + Math.PI / 4;
+      prop.add(b);
+    }
+    bodyGroup.add(prop);
+  }
+  // Train d'atterrissage
+  const wheels = [];
+  for (const [x, z, front] of [[0, len / 2 - 0.8, true], [-1.3, -0.4, false], [1.3, -0.4, false]]) {
+    const w = makeWheel(0.3, 0.16);
+    w.steer.position.set(x, 0.3, z);
+    w.front = front;
+    wheels.push(w);
+    bodyGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, Y - R * 0.6, 6).translate(x, (Y - R * 0.6) / 2 + 0.3, z), M.chrome));
+  }
+  return { bodyGroup, wheels, seat: { y: Y - 0.3, z: len / 2 - 1.8 }, rotors: prop ? { prop } : { jet: true } };
+}
+
+/** Rotors et hélices : vitesse de rotation selon la puissance (0..1). */
+export function spinRotors(car, dt, power) {
+  const r = car.userData.rotors;
+  if (!r) return;
+  if (r.main) r.main.rotation.y += dt * (4 + power * 30);
+  if (r.tail) r.tail.rotation.x += dt * (8 + power * 50);
+  if (r.prop) r.prop.rotation.z += dt * (6 + power * 50);
+}
+
 /**
  * Crée un véhicule du catalogue. L'avant est orienté vers +z, roues au sol à y = 0.
  * userData : { vehicle, wheels, body, paint, seat, model }
@@ -351,13 +489,13 @@ function buildMoto(v, paint) {
 export function createCar(model = DEFAULT_VEHICLE, color = '#dc2626') {
   const v = VEHICLE_BY_ID.get(model) ?? VEHICLE_BY_ID.get(DEFAULT_VEHICLE);
   const paint = new THREE.MeshPhysicalMaterial({ color: v.taxi ? '#facc15' : v.body === 'bus' ? '#16a34a' : color, roughness: 0.28, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.06 });
-  const built = v.body === 'moto' ? buildMoto(v, paint) : buildCar(null, v, paint);
+  const built = v.body === 'moto' ? buildMoto(v, paint) : v.body === 'heli' ? buildHeli(v, paint) : v.body === 'plane' ? buildLightPlane(v, paint) : buildCar(null, v, paint);
   const g = new THREE.Group();
   const bodyPivot = new THREE.Group(); // roulis / tangage
   bodyPivot.add(built.bodyGroup);
   g.add(bodyPivot);
   for (const w of built.wheels) g.add(w.steer);
-  g.userData = { vehicle: v, wheels: built.wheels, body: bodyPivot, paint, seat: built.seat, model: v.id, moto: v.body === 'moto' };
+  g.userData = { vehicle: v, wheels: built.wheels, body: bodyPivot, paint, seat: built.seat, model: v.id, moto: v.body === 'moto', air: v.air, rotors: built.rotors };
   return g;
 }
 

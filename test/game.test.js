@@ -60,6 +60,18 @@ test('la carte est déterministe et le spawn / les portes sont accessibles', () 
   }
 });
 
+test('silhouette et barbe : valeurs par défaut pour les anciens skins, valeurs inconnues refusées', () => {
+  const { body, beard, ...old } = DEFAULT_SKIN;
+  const r = validateSkin(old, DEFAULT_OWNED);
+  assert.equal(r.skin.body, 'm');
+  assert.equal(r.skin.beard, 'none');
+  assert.ok(validateSkin({ ...DEFAULT_SKIN, body: 'f', beard: 'full' }, DEFAULT_OWNED).ok);
+  assert.equal(validateSkin({ ...DEFAULT_SKIN, body: 'x' }, DEFAULT_OWNED).ok, false);
+  assert.equal(validateSkin({ ...DEFAULT_SKIN, beard: '<b>' }, DEFAULT_OWNED).ok, false);
+  void body;
+  void beard;
+});
+
 test('validation des skins : couleurs, objets inconnus et non possédés', () => {
   assert.ok(validateSkin(DEFAULT_SKIN, DEFAULT_OWNED).ok);
   assert.equal(validateSkin({ ...DEFAULT_SKIN, tone: 'red' }, DEFAULT_OWNED).ok, false);
@@ -175,6 +187,20 @@ test('vol : billet débité, changement de pays, visibilité par pays', async ()
   assert.equal(zone.country, 'BJ');
   assert.equal(zone.players.length, 1);
   assert.equal(last(b.ws, 'pjoin').p.name, 'Alice');
+});
+
+test('vol : le passager peut atterrir plus tôt (une seule arrivée)', async () => {
+  const { join, walkTo } = setup();
+  const a = join('Alice', 'FR');
+  walkTo(a, PLACES.airport.door.x, PLACES.airport.door.z);
+  a.send('flight', { to: 'JP' });
+  a.send('flightSkip');
+  assert.equal(last(a.ws, 'zone').country, 'JP');
+  const zones = a.ws.sent.filter((m) => m.t === 'zone').length;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(a.ws.sent.filter((m) => m.t === 'zone').length, zones, 'pas de seconde arrivée');
+  a.send('flightSkip'); // sans vol en cours : sans effet
+  assert.equal(a.ws.sent.filter((m) => m.t === 'zone').length, zones);
 });
 
 test('familles : création, invitation, adhésion, virement et chat', () => {

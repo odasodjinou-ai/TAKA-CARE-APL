@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   JOBS, ITEMS, itemsBySlot, flightPrice, formatMoney, formatVida, formatXof, formatPrice, FAMILY_CREATION_COST,
-  VIDA_PACKS, PREMIUM, EXCHANGE, PAYMENT_METHODS,
+  VIDA_PACKS, PREMIUM, EXCHANGE, PAYMENT_METHODS, BODY_TYPES, BEARDS, VIP, priceFor,
 } from '/shared/catalog.js';
 import { VEHICLES, VEHICLE_BY_ID, BRANDS, CATEGORIES } from '/shared/vehicles.js';
 import { createCar, disposeCar } from './vehicles.js';
@@ -129,7 +129,7 @@ export const PANELS = {
           { style: 'flex:1' },
           h('div', {}, `${brand.flag} `, h('b', {}, v.name), v.premiumOnly ? ' ⭐' : '', v.electric ? ' ⚡' : ''),
           h('div', { class: 'spec' }, `${CATEGORIES[v.body]} · ${brand.origin} · ${v.kmh} km/h · 0-100 en ${zeroTo100} s`),
-          h('div', {}, h('b', {}, v.price ? formatPrice(v.price, v.currency) : 'Offert')),
+          h('div', {}, v.price ? priceTag(p, it) : h('b', {}, 'Offert')),
         ),
         has
           ? h('button', { class: 'btn', disabled: equipped, onclick: () => game.saveSkin({ car: v.id }) }, equipped ? 'Ton véhicule' : 'Choisir')
@@ -149,11 +149,12 @@ export const PANELS = {
             'li',
             { class: owned.has(`car:${x.id}`) ? 'owned' : '', style: `cursor:pointer;${x.id === v.id ? 'border-color:#0ea5e9' : ''}`, onclick: () => ((d.sel = x.id), refreshPanel()) },
             h('div', {}, `${BRANDS[x.brand].flag} `, h('b', {}, x.name), x.premiumOnly ? ' ⭐' : '', h('div', { class: 'meta' }, `${CATEGORIES[x.body]} · ${x.kmh} km/h`)),
-            h('span', { class: 'meta' }, owned.has(`car:${x.id}`) ? '✔ Possédé' : x.price ? formatPrice(x.price, x.currency) : 'Offert'),
+            h('span', { class: 'meta' }, owned.has(`car:${x.id}`) ? '✔ Possédé' : x.price ? formatPrice(priceFor(ITEMS[`car:${x.id}`], p.vip?.active), x.currency) : 'Offert'),
           ),
         ),
       ),
-      h('p', { class: 'muted' }, 'Marques fictives inspirées des constructeurs du monde entier.'),
+      p.vip?.active ? null : h('p', { class: 'muted' }, `👑 Avec le pass VIP, tous les véhicules en Cauris coûtent ${VIP.carDiscount * 100} % moins cher (onglet 💎 Vida → VIP).`),
+      h('p', { class: 'muted' }, 'Marques fictives inspirées des constructeurs du monde entier. Supercars en 💎 Vida, tous les autres véhicules en 🐚 Cauris.'),
     );
   },
 
@@ -166,7 +167,7 @@ export const PANELS = {
       'div',
       {},
       h('p', {}, 'Solde : ', h('b', { style: 'color:#c4b5fd' }, formatVida(p.vida ?? 0)), p.premium?.active ? ` · ⭐ Premium jusqu'au ${new Date(p.premium.until).toLocaleDateString('fr-FR')}` : ''),
-      h('div', { class: 'tabs' }, tab('buy', '💳 Acheter des Vida'), tab('premium', '⭐ Premium'), tab('exchange', '🐚 Changer en Cauris'), tab('history', '🧾 Reçus')),
+      h('div', { class: 'tabs' }, tab('buy', '💳 Acheter des Vida'), tab('premium', '⭐ Premium'), tab('vip', '👑 Pass VIP'), tab('exchange', '🐚 Changer en Cauris'), tab('history', '🧾 Reçus')),
     );
     let body;
     if (pay.tab === 'buy') {
@@ -235,6 +236,26 @@ export const PANELS = {
           'button',
           { class: 'btn primary big', disabled: (p.vida ?? 0) < price, onclick: () => confirm(`Activer Premium pour ${formatVida(price)} ?`) && game.net.send('premiumBuy') },
           (p.vida ?? 0) < price ? `Il te faut ${formatVida(price)} — recharge d'abord` : p.premium?.active ? 'Prolonger de 3 mois' : 'Devenir Premium',
+        ),
+      );
+    } else if (pay.tab === 'vip') {
+      body = h(
+        'div',
+        { class: 'premium-card' },
+        h('h3', { style: 'margin-top:0' }, `👑 Pass VIP — ${VIP.days} jours`),
+        h(
+          'ul',
+          {},
+          h('li', {}, h('b', {}, `−${VIP.carDiscount * 100} %`), ' sur tous les véhicules payés en Cauris (citadines, SUV, jeeps, pick-up, familiales, motos…)'),
+          h('li', {}, 'Badge 👑 à côté de ton pseudo'),
+          h('li', {}, 'Cumulable avec Premium ⭐'),
+        ),
+        h('p', {}, p.vip?.active ? `Actif jusqu'au ${new Date(p.vip.until).toLocaleDateString('fr-FR')}. Renouveler ajoute ${VIP.days} jours.` : 'Inactif.'),
+        h('p', {}, h('b', {}, `${formatVida(VIP.price)} (${formatXof(VIP.price * 10)})`), ' — payé avec tes Vida, achetés en argent réel (MoMo, Celtiis Cash, Wave, PayPal…)'),
+        h(
+          'button',
+          { class: 'btn primary big', disabled: (p.vida ?? 0) < VIP.price, onclick: () => confirm(`Activer le pass VIP pour ${formatVida(VIP.price)} ?`) && game.net.send('vipBuy') },
+          (p.vida ?? 0) < VIP.price ? `Il te faut ${formatVida(VIP.price)} — recharge d'abord` : p.vip?.active ? `Prolonger de ${VIP.days} jours` : 'Activer le pass VIP',
         ),
       );
     } else if (pay.tab === 'exchange') {
@@ -332,6 +353,17 @@ export const PANELS = {
             .map((it) => h('option', { value: it.value, selected: skin[slot] === it.value }, it.name)),
         ),
       );
+    const choice = (key, label, options) =>
+      h(
+        'label',
+        {},
+        label,
+        h(
+          'select',
+          { onchange: (e) => ((skin[key] = e.target.value), game.previewSkin(skin)) },
+          Object.entries(options).map(([v, name]) => h('option', { value: v, selected: (skin[key] ?? Object.keys(options)[key === 'body' ? 0 : 0]) === v }, name)),
+        ),
+      );
     return h(
       'div',
       {},
@@ -339,6 +371,7 @@ export const PANELS = {
       h('div', { class: 'row' }, color('tone', 'Teint'), color('hairColor', 'Cheveux')),
       h('div', { class: 'row' }, color('topColor', 'Haut'), color('pants', 'Pantalon')),
       h('div', { class: 'row' }, select('hair', 'Coiffure'), select('top', 'Haut'), select('hat', 'Chapeau')),
+      h('div', { class: 'row' }, choice('body', 'Silhouette', BODY_TYPES), choice('beard', 'Barbe', BEARDS)),
       h('button', { class: 'btn primary big', onclick: () => (game.saveSkin(skin), closePanel()) }, 'Enregistrer'),
     );
   },
@@ -398,6 +431,8 @@ export const PANELS = {
       ['E', 'Interagir (emplois, boutique, concession, aéroport)'],
       ['V', 'Sortir / ranger ton véhicule'],
       ['Espace (en voiture)', 'Frein à main / dérapage'],
+      ['Espace · Maj (en vol)', 'Hélicoptère / avion : monter · descendre (Z/S : gaz, Q/D : virer)'],
+      ['En avion de ligne', 'Glisser ou flèches : tourner la tête · 🪟 Hublot · ⏩ Atterrir'],
       ['B · M', 'Klaxon · couper le son'],
       ['P', '💎 Vida, Premium et reçus'],
       ['C · G · H', 'Garde-robe · Famille · Aide'],
@@ -417,7 +452,16 @@ export const PANELS = {
   },
 };
 
-const canAfford = (p, it) => (it.currency === 'vida' ? (p.vida ?? 0) >= it.price : p.money >= it.price);
+const canAfford = (p, it) => {
+  const price = priceFor(it, p.vip?.active);
+  return it.currency === 'vida' ? (p.vida ?? 0) >= price : p.money >= price;
+};
+/** Prix affiché : barré + prix VIP quand le pass réduit le prix. */
+const priceTag = (p, it) => {
+  const price = priceFor(it, p.vip?.active);
+  if (price === it.price) return h('b', {}, formatPrice(it.price, it.currency));
+  return h('span', {}, h('s', { class: 'muted' }, formatPrice(it.price, it.currency)), ' ', h('b', { style: 'color:#fbbf24' }, `${formatPrice(price, it.currency)} 👑`));
+};
 
 function shopList(game, slots, place) {
   const p = game.profile;

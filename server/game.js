@@ -15,10 +15,13 @@ import {
   formatPrice,
   isPremium,
   premiumPrice,
+  isVip,
+  priceFor,
+  VIP,
   PREMIUM,
   EXCHANGE,
 } from '../shared/catalog.js';
-import { VEHICLE_BY_ID, MAX_VEHICLE_SPEED } from '../shared/vehicles.js';
+import { VEHICLE_BY_ID, MAX_GROUND_SPEED, MAX_ALTITUDE } from '../shared/vehicles.js';
 import { UserError } from './payments/service.js';
 import { normalizePhone, maskPhone } from './auth/otp.js';
 import { moderate, isOffensiveName, addStrike, mutedUntil, SANCTIONS } from './moderation.js';
@@ -41,7 +44,7 @@ export const ROOMS = [
 ];
 
 const TICK_MS = 100;
-const MAX_SPEED = MAX_VEHICLE_SPEED + 8; // m/s, au-dessus du véhicule le plus rapide (marge réseau)
+const MAX_SPEED = MAX_GROUND_SPEED + 8; // m/s, au-dessus du véhicule terrestre le plus rapide (marge réseau)
 const NAME_RE = /^[\p{L}\p{N} _-]{2,16}$/u;
 const FAMILY_RE = /^[\p{L}\p{N} '_-]{3,20}$/u;
 const INVITE_TTL_MS = 120_000;
@@ -222,6 +225,7 @@ export class Game {
       vida: p.vida,
       vidaLog: p.vidaLog.slice(0, 20),
       premium: { active: isPremium(p, this.now()), until: p.premium.until, nextPrice: premiumPrice(p) },
+      vip: { active: isVip(p, this.now()), until: p.vip.until },
       home: p.home,
       country: p.country,
       skin: p.skin,
@@ -251,6 +255,7 @@ export class Game {
       skin: c.profile.skin,
       family: this.familyName(c.profile),
       premium: isPremium(c.profile, this.now()),
+      vip: isVip(c.profile, this.now()),
       job: c.tollShift ? 'toll' : c.mission?.job ?? null,
       x: c.pos.x,
       y: c.pos.y,
@@ -541,7 +546,9 @@ const HANDLERS = {
     const dt = Math.max(0.05, (now - client.lastStateAt) / 1000);
     const moved = Math.hypot(x - client.pos.x, z - client.pos.z);
     client.lastStateAt = now;
-    if (moved > MAX_SPEED * dt + 6) {
+    const veh = client.veh ? VEHICLE_BY_ID.get(client.veh) : null;
+    const limit = veh?.air ? veh.speed + 8 : MAX_SPEED;
+    if (moved > limit * dt + 6) {
       // Téléportation / triche de vitesse : on renvoie la position officielle.
       this.send(client, 'correct', { x: client.pos.x, z: client.pos.z });
       return;
@@ -557,7 +564,7 @@ const HANDLERS = {
       client.pos.x = clamp(x, -WORLD.bound, WORLD.bound);
       client.pos.z = clamp(z, -WORLD.bound, WORLD.bound);
     }
-    client.pos.y = clamp(y, 0, 12);
+    client.pos.y = clamp(y, 0, veh?.air ? MAX_ALTITUDE : 12);
     client.pos.ry = ry;
     client.anim = Number.isInteger(a) ? clamp(a, 0, 3) : 0;
     if (!client.inside) {
@@ -676,18 +683,19 @@ const HANDLERS = {
     if (!this.nearPlace(client, place)) return this.error(client, `Va au ${PLACES[place].label.toLowerCase()} pour acheter.`);
     if (p.owned.includes(item)) return this.error(client, 'Tu possèdes déjà cet objet.');
     if (it.premiumOnly && !isPremium(p, this.now())) return this.error(client, 'Réservé aux membres Premium ⭐.');
+    const price = priceFor(it, isVip(p, this.now()));
     if (it.currency === 'vida') {
-      if (p.vida < it.price) return this.error(client, 'Pas assez de Vida. Recharge dans 💎 Vida.');
-      p.vida -= it.price;
-      this.store.logVida(p, -it.price, `Achat : ${it.name}`);
+      if (p.vida < price) return this.error(client, 'Pas assez de Vida. Recharge dans 💎 Vida.');
+      p.vida -= price;
+      this.store.logVida(p, -price, `Achat : ${it.name}`);
     } else {
-      if (p.money < it.price) return this.error(client, 'Pas assez de Cauris.');
-      p.money -= it.price;
+      if (p.money < price) return this.error(client, 'Pas assez de Cauris.');
+      p.money -= price;
     }
     p.owned.push(item);
     this.store.save();
     this.sendProfile(client);
-    this.toast(client, `Acheté : ${it.name} (−${formatPrice(it.price, it.currency)})`, 'success');
+    this.toast(client, `Acheté : ${it.name} (−${formatPrice(price, it.currency)}${price < it.price ? ' · prix VIP 👑' : ''})`, 'success');
   },
 
   jobStart(client, { job }) {
@@ -737,12 +745,21 @@ const HANDLERS = {
     const from = client.zone;
     this.leaveZone(client);
     this.send(client, 'flight', { from, to, ms: this.flightMs });
-    client.flightTimer = setTimeout(() => {
+    const land = () => {
+      clearTimeout(client.flightTimer);
       client.flightTimer = null;
+      client.flightLand = null;
       if (!this.clients.has(client) || !client.room) return;
       this.enterZone(client, to, AIRPORT.arrival);
       this.toast(client, `${COUNTRY_BY_CODE.get(to).flag} Bienvenue : ${COUNTRY_BY_CODE.get(to).name} !`, 'success');
-    }, this.flightMs);
+    };
+    client.flightLand = land;
+    client.flightTimer = setTimeout(land, this.flightMs);
+  },
+
+  /** Le passager peut écourter le vol (atterrissage immédiat). */
+  flightSkip(client) {
+    client.flightLand?.();
   },
 
   // --- Vida, paiements, Premium ---------------------------------------------------------
@@ -782,6 +799,19 @@ const HANDLERS = {
     this.sendProfile(client);
     this.broadcastZone(client, 'pinfo', { p: this.publicInfo(client) });
     this.toast(client, `⭐ Premium actif jusqu'au ${new Date(p.premium.until).toLocaleDateString('fr-FR')} !`, 'success');
+  },
+
+  vipBuy(client) {
+    const p = client.profile;
+    if (p.vida < VIP.price) return this.error(client, `Le pass VIP coûte ${formatVida(VIP.price)}. Recharge tes Vida.`);
+    const now = this.now();
+    p.vida -= VIP.price;
+    p.vip.until = Math.max(now, p.vip.until) + VIP.days * 86_400_000;
+    this.store.logVida(p, -VIP.price, `Pass VIP 👑 ${VIP.days} jours`);
+    this.store.save();
+    this.sendProfile(client);
+    this.broadcastZone(client, 'pinfo', { p: this.publicInfo(client) });
+    this.toast(client, `👑 Pass VIP actif jusqu'au ${new Date(p.vip.until).toLocaleDateString('fr-FR')} : −${VIP.carDiscount * 100} % sur les véhicules en Cauris !`, 'success');
   },
 
   exchange(client, { id }) {

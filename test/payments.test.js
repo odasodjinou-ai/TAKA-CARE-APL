@@ -6,7 +6,7 @@ import { PaymentService, UserError } from '../server/payments/service.js';
 import { createProviders, routeMethod } from '../server/payments/providers.js';
 import { receiptPage } from '../server/payments/pages.js';
 import { VEHICLES, VEHICLE_BY_ID } from '../shared/vehicles.js';
-import { ITEMS, VIDA_PACKS, PREMIUM, validateSkin, DEFAULT_SKIN, DEFAULT_OWNED } from '../shared/catalog.js';
+import { ITEMS, VIDA_PACKS, PREMIUM, VIP, validateSkin, DEFAULT_SKIN, DEFAULT_OWNED } from '../shared/catalog.js';
 import { PLACES } from '../shared/layout.js';
 
 const quiet = { error() {}, info() {} };
@@ -217,4 +217,34 @@ test('les packs sont des multiples de 5 FCFA (exigence CinetPay) et 1 Ʋ ≈ 10 
     assert.equal(p.xof % 5, 0);
     assert.ok(p.vida >= p.xof / 10);
   }
+});
+
+test('pass VIP : payé en Vida, −25 % sur les véhicules en Cauris uniquement', () => {
+  const { c, send, last, advance } = gameSetup();
+  const p = c.profile;
+  c.pos = { ...c.pos, x: PLACES.cars.door.x, z: PLACES.cars.door.z };
+  send('vipBuy');
+  assert.match(last('error').message, /VIP/);
+  p.vida = VIP.price + 300;
+  send('vipBuy');
+  assert.equal(p.vida, 300);
+  assert.equal(last('profile').profile.vip.active, true);
+  // Jeep en Cauris : prix réduit
+  const jeep = VEHICLE_BY_ID.get('liberty-trail');
+  assert.equal(jeep.currency, 'cauris');
+  p.money = 100_000;
+  send('buy', { item: 'car:liberty-trail' });
+  assert.equal(p.money, 100_000 - Math.round(jeep.price * (1 - VIP.carDiscount)));
+  // Supercar en Vida : pas de réduction
+  send('buy', { item: 'car:dragonfly-phoenix' });
+  assert.equal(p.vida, 300 - VEHICLE_BY_ID.get('dragonfly-phoenix').price);
+  // Expiration : plus de réduction
+  advance(VIP.days * 86_400_000 + 1);
+  const before = p.money;
+  send('buy', { item: 'car:sakura-ridge' });
+  assert.equal(p.money, before - VEHICLE_BY_ID.get('sakura-ridge').price);
+});
+
+test('monnaies : seuls les supercars, hélicoptères et avions se paient en Vida', () => {
+  for (const v of VEHICLES) assert.equal(v.currency, ['super', 'heli', 'plane'].includes(v.body) ? 'vida' : 'cauris', v.id);
 });

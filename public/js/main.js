@@ -4,14 +4,15 @@ import * as THREE from 'three';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { COUNTRIES, COUNTRY_BY_CODE } from '/shared/countries.js';
 import { JOBS, formatMoney, formatVida } from '/shared/catalog.js';
-import { PLACES, INTERACT_RADIUS, resolveCollisions } from '/shared/layout.js';
+import { PLACES, INTERACT_RADIUS, WORLD, resolveCollisions } from '/shared/layout.js';
 import { Net } from './net.js';
 import { World } from './world.js';
 import { Character } from './character.js';
-import { createCar, setCarColor, spinWheels, disposeCar, bodySpec } from './vehicles.js';
-import { Driving } from './driving.js';
+import { createCar, setCarColor, spinWheels, spinRotors, disposeCar, bodySpec } from './vehicles.js';
+import { Driving, Flight } from './driving.js';
+import { Cabin } from './cabin.js';
 import { EngineSound, MusicBox, siren } from './audio.js';
-import { VEHICLE_BY_ID } from '/shared/vehicles.js';
+import { VEHICLE_BY_ID, MAX_ALTITUDE } from '/shared/vehicles.js';
 import { LOTS, HOUSE_TIERS, LOT_BY_ID, DEVICES, BUTTON_RADIUS, GARAGE_RADIUS } from '/shared/houses.js';
 import { APARTMENTS, TOLL, boothSpot } from '/shared/city.js';
 import { interiorLayout } from '/shared/interiors.js';
@@ -41,6 +42,7 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 60
 const world = new World(renderer, scene);
 
 addEventListener('resize', () => {
+  cabin?.resize();
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
@@ -87,6 +89,7 @@ addEventListener('pointerdown', () => engine.ensure(), { once: true }); // débl
 addEventListener('keydown', () => engine.ensure(), { once: true });
 const cam = { yaw: Math.PI, pitch: 0.32, dist: 7, lastDrag: 0 };
 let cinematic = null;
+let cabin = null; // scène de la cabine pendant la croisière
 
 // --- Entrées -------------------------------------------------------------------------
 const keys = new Set();
@@ -131,6 +134,12 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!drag || drag.id !== e.pointerId) return;
+  if (cabin) {
+    cabin.look(e.clientX - drag.x, e.clientY - drag.y); // en vol : on tourne la tête
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    return;
+  }
   cam.yaw -= (e.clientX - drag.x) * 0.006;
   cam.pitch = THREE.MathUtils.clamp(cam.pitch + (e.clientY - drag.y) * 0.004, 0.05, 1.25);
   drag.x = e.clientX;
@@ -343,7 +352,8 @@ function makeMyCar(override = null) {
   }
   me.car = createCar(s.car, s.carColor);
   me.car.visible = me.inCar;
-  me.drive = new Driving(me.car.userData.vehicle, bodySpec(me.car.userData.vehicle.body).wb);
+  const veh = me.car.userData.vehicle;
+  me.drive = veh.air ? new Flight(veh, MAX_ALTITUDE) : new Driving(veh, bodySpec(veh.body).wb);
   // Phares : un vrai projecteur pour son propre véhicule (allumé la nuit)
   const beam = new THREE.SpotLight('#fff4d6', 0, 70, 0.55, 0.5, 1.2);
   beam.position.set(0, 0.9, bodySpec(me.car.userData.vehicle.body).L / 2);
@@ -374,6 +384,7 @@ function toggleCar() {
   if (!game.profile || cinematic) return;
   if (game.inside) return toast('Sors d\'abord du bâtiment.', 'warn');
   if (me.inCar) {
+    if (me.drive?.airborne) return toast('✈️ Pose-toi d\'abord au sol avant de sortir.', 'warn');
     me.inCar = false;
     me.car.visible = false;
     unmount(me.character, scene);
@@ -401,6 +412,8 @@ function toggleCar() {
   }
 }
 
+$('#cabin-window').addEventListener('click', () => cabin?.window());
+$('#cabin-land').addEventListener('click', () => cinematic && net.send('flightSkip'));
 for (const b of document.querySelectorAll('#toolbar [data-panel]')) b.addEventListener('click', () => togglePanel(b.dataset.panel));
 $('#toolbar [data-action="car"]').addEventListener('click', toggleCar);
 $('#hud-top-left').addEventListener('click', () => togglePanel('account'));
@@ -436,7 +449,7 @@ class Remote {
     this.info = info;
     this.character.setSkin(info.skin);
     const job = info.job === 'toll' ? '🎫' : info.job ? JOBS[info.job]?.icon ?? '' : '';
-    const lines = [h('div', {}, info.premium ? h('span', { class: 'premium' }, '⭐ ') : null, h('b', {}, info.name), job ? h('span', { class: 'job' }, ` ${job}`) : null)];
+    const lines = [h('div', {}, info.premium ? h('span', { class: 'premium' }, '⭐ ') : null, info.vip ? h('span', { class: 'premium' }, '👑 ') : null, h('b', {}, info.name), job ? h('span', { class: 'job' }, ` ${job}`) : null)];
     if (info.family) lines.push(h('div', { class: 'fam' }, `« ${info.family} »`));
     this.tagEl.replaceChildren(...lines);
     if (this.car) this.setCar(this.veh, true);
@@ -486,7 +499,8 @@ class Remote {
     this.setCar(c.v ?? null);
     if (this.car) {
       this.car.rotation.y = this.ry;
-      spinWheels(this.car, this.vel * dt);
+      spinWheels(this.car, this.pos.y > 0.05 ? 0 : this.vel * dt);
+      spinRotors(this.car, dt, this.pos.y > 0.05 || this.vel > 1 ? 0.9 : 0.2);
       if (this.car.userData.moto) this.car.userData.body.rotation.z = THREE.MathUtils.clamp(lerpAngle(0, c.ry - a.ry, 1) * 4, -0.5, 0.5);
     } else {
       this.character.group.rotation.y = this.ry;
@@ -516,7 +530,7 @@ let hudTimer = 0;
 const speedo = $('#speedo');
 
 // --- Commandes de conduite à l'écran : volant (glisser pour tourner) et pédales -------------------
-const drive = { steer: 0, angle: 0, gas: 0, brake: 0, hand: false, dragging: null };
+const drive = { steer: 0, angle: 0, gas: 0, brake: 0, hand: false, up: false, down: false, dragging: null };
 const WHEEL_MAX = 150; // degrés de rotation max du volant
 (() => {
   const wheel = $('#wheel');
@@ -566,10 +580,16 @@ const WHEEL_MAX = 150; // degrés de rotation max du volant
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (b.dataset.act === 'hand') drive.hand = true;
+      if (b.dataset.act === 'up') drive.up = true;
+      if (b.dataset.act === 'down') drive.down = true;
       if (b.dataset.act === 'horn') engine.horn();
       if (b.dataset.act === 'exit') toggleCar();
     });
-    const off = () => b.dataset.act === 'hand' && (drive.hand = false);
+    const off = () => {
+      if (b.dataset.act === 'hand') drive.hand = false;
+      if (b.dataset.act === 'up') drive.up = false;
+      if (b.dataset.act === 'down') drive.down = false;
+    };
     b.addEventListener('pointerup', off);
     b.addEventListener('pointerleave', off);
     b.addEventListener('pointercancel', off);
@@ -594,6 +614,7 @@ function updatePlayer(dt) {
   speedo.classList.toggle('driving', me.inCar);
   $('#drive').classList.toggle('hidden', !me.inCar);
   document.body.classList.toggle('in-car', me.inCar);
+  document.body.classList.toggle('in-air', me.inCar && me.drive instanceof Flight);
   const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) + joy.y;
   const side = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + joy.x;
   const colliders = activeColliders();
@@ -637,6 +658,9 @@ function updatePlayer(dt) {
     // Pédales à l'écran + clavier ; volant à l'écran (qui suit aussi le clavier)
     const throttle = blocked ? 0 : THREE.MathUtils.clamp(keyThrottle + drive.gas - drive.brake, -1, 1);
     const steer = blocked ? 0 : THREE.MathUtils.clamp(drive.dragging ? drive.steer : keySteer || drive.steer, -1, 1);
+    if (d instanceof Flight) {
+      updateFlight(dt, d, throttle, steer, blocked);
+    } else {
     const { dx, dz } = d.update(dt, { throttle, steer, handbrake: (keys.has('Space') || drive.hand) && !blocked });
     me.yaw = d.heading;
     const before = { x: me.pos.x, z: me.pos.z };
@@ -657,6 +681,7 @@ function updatePlayer(dt) {
     engine.update(d.rpm, Math.max(0, throttle));
     speedo.textContent = `${d.kmh} km/h · ${d.gear < 0 ? 'R' : d.kmh < 2 && throttle === 0 ? 'N' : d.gear}`;
     me.car.userData.beam.intensity = world.night ? 60 : 0;
+    }
     me.anim = 3;
     // La caméra se replace derrière la voiture si on ne la manipule pas
     if (performance.now() - cam.lastDrag > 1500) cam.yaw = lerpAngle(cam.yaw, me.yaw + Math.PI, Math.min(1, dt * 2.5));
@@ -685,9 +710,41 @@ function updatePlayer(dt) {
   } else prompt.classList.add('hidden');
 }
 
+/** Pilotage d'un hélicoptère ou d'un avion : gaz/frein, direction, montée/descente. */
+function updateFlight(dt, d, throttle, steer, blocked) {
+  const lift = blocked ? 0 : (keys.has('Space') || keys.has('KeyR') || drive.up ? 1 : 0) - (keys.has('ShiftLeft') || keys.has('KeyF') || drive.down ? 1 : 0);
+  const wasAir = d.airborne;
+  const { dx, dz } = d.update(dt, { throttle, steer, lift });
+  me.yaw = d.heading;
+  const before = { x: me.pos.x, z: me.pos.z };
+  me.pos.x = THREE.MathUtils.clamp(me.pos.x + dx, -WORLD.bound, WORLD.bound);
+  me.pos.z = THREE.MathUtils.clamp(me.pos.z + dz, -WORLD.bound, WORLD.bound);
+  me.pos.y = d.y;
+  if (!d.airborne) {
+    // Au sol, l'appareil heurte les obstacles comme une voiture
+    const spec = bodySpec(d.v.body);
+    const push = collideVehicle(me.pos, me.yaw, spec.L, spec.W);
+    const pushed = Math.hypot(push.x, push.z);
+    if (pushed > 0.01) d.impact(Math.min(1, pushed / Math.max(0.01, Math.hypot(dx, dz))));
+    me.pos.x += push.x;
+    me.pos.z += push.z;
+  }
+  if (wasAir !== d.airborne) toast(d.airborne ? '🛫 Décollage !' : '🛬 Posé au sol.', 'info');
+  me.speed = Math.hypot(me.pos.x - before.x, me.pos.z - before.z) / Math.max(dt, 1e-4);
+  me.car.position.copy(me.pos);
+  me.car.rotation.y = me.yaw;
+  me.car.userData.body.rotation.set(d.pitch, 0, d.roll);
+  spinRotors(me.car, dt, d.power);
+  spinWheels(me.car, d.airborne ? 0 : d.vf * dt, d.steer);
+  engine.update(d.rpm, d.power);
+  const hint = !d.airborne && !d.heli && d.vf < d.vRotate ? ' · accélère puis ⬆️ pour décoller' : !d.airborne && d.heli ? ' · ⬆️ pour décoller' : '';
+  speedo.textContent = `${d.kmh} km/h · ${Math.round(d.y)} m${hint}`;
+  me.car.userData.beam.intensity = 0;
+}
+
 function updateCamera(dt) {
   const target = tmpV.copy(me.pos).add(new THREE.Vector3(0, me.inCar ? 1.6 : 1.5, 0));
-  const dist = game.inside ? Math.min(cam.dist, 4.2) : me.inCar ? Math.max(cam.dist, 9) : cam.dist;
+  const dist = game.inside ? Math.min(cam.dist, 4.2) : me.inCar ? Math.max(cam.dist, me.drive instanceof Flight ? 16 : 9) : cam.dist;
   const want = new THREE.Vector3(
     target.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * dist,
     target.y + Math.sin(cam.pitch) * dist,
@@ -719,17 +776,34 @@ function updateCinematic(dt) {
     camera.position.set(home.x - 55, 10, home.z - 150);
     camera.lookAt(plane.position.x, plane.position.y + 3, plane.position.z);
   } else if (!c.cruise) {
+    // Croisière : on passe à bord, assis côté hublot
     c.cruise = true;
-    $('#flight-overlay').classList.add('cruise');
-    $('#flight-status').textContent = 'En vol…';
+    $('#flight-overlay').classList.add('hidden');
+    cabin = new Cabin({ from: COUNTRY_BY_CODE.get(c.from), to: COUNTRY_BY_CODE.get(c.to), hour: World.dayFraction() * 24, skin: game.profile.skin });
+    $('#cabin-ui').classList.remove('hidden');
+    toast('✈️ Tu es à bord. Glisse pour tourner la tête et regarder par le hublot.', 'info');
   }
-  const progress = Math.min(1, c.t / (c.ms / 1000));
+  const total = c.ms / 1000;
+  const progress = Math.min(1, c.t / total);
   $('#flight-plane').style.left = `calc(${progress * 100}% - 20px)`;
+  $('#cabin-plane').style.left = `calc(${progress * 100}% - 14px)`;
+  if (cabin) {
+    const turn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
+    const nod = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+    if (turn || nod) cabin.look(-turn * 260 * dt, -nod * 200 * dt);
+    cabin.update(dt, Math.min(1, Math.max(0, (c.t - takeoff) / Math.max(1, total - takeoff))), total - c.t);
+    while (cabin.events.length) toast(cabin.events.shift(), 'info');
+  }
 }
 
 function endCinematic() {
   if (!cinematic) return;
   cinematic = null;
+  if (cabin) {
+    cabin.dispose();
+    cabin = null;
+  }
+  $('#cabin-ui').classList.add('hidden');
   world.cinePlane.position.copy(world.cinePlaneHome);
   world.cinePlane.rotation.x = 0;
   $('#flight-overlay').classList.add('hidden');
@@ -742,7 +816,7 @@ function updateHud() {
   if (!p) return;
   $('#hud-name').textContent = `${p.name}${p.family ? ` · « ${p.family.name} »` : ''}`;
   $('#hud-money').textContent = formatMoney(p.money);
-  $('#hud-vida').textContent = `💎 ${formatVida(p.vida ?? 0)}${p.premium?.active ? ' · ⭐ Premium' : ''}`;
+  $('#hud-vida').textContent = `💎 ${formatVida(p.vida ?? 0)}${p.premium?.active ? ' · ⭐ Premium' : ''}${p.vip?.active ? ' · 👑 VIP' : ''}`;
   const c = COUNTRY_BY_CODE.get(game.country ?? p.country);
   $('#hud-country').textContent = c ? `${c.flag} ${c.name}${game.room ? ` · ${game.room.name}` : ''}` : '';
   $('#hud-clock').textContent = `🕒 ${World.clockString()}`;
@@ -814,7 +888,7 @@ function frame() {
     }
     for (const r of game.remotes.values()) r.update(dt);
     world.tollVehicles = [...(me.inCar ? [me.pos] : []), ...[...game.remotes.values()].filter((r) => r.car).map((r) => r.pos)];
-    world.update(dt, cinematic ? world.cinePlane.position : me.pos, time);
+    if (!cabin) world.update(dt, cinematic ? world.cinePlane.position : me.pos, time);
     hudTimer -= dt;
     if (hudTimer <= 0) {
       hudTimer = 0.25;
@@ -827,7 +901,8 @@ function frame() {
     camera.lookAt(0, 0, 0);
     if (world.code) world.update(dt, new THREE.Vector3(), time);
   }
-  renderer.render(scene, camera);
+  if (cabin) renderer.render(cabin.scene, cabin.camera);
+  else renderer.render(scene, camera);
   labels.render(scene, camera);
   if (world.code && me.character) {
     if (game.inside) music.setVolume(world.interior?.music ? 0.12 : 0);
@@ -1072,7 +1147,8 @@ net.on('flight', (m) => {
   $('#flight-status').textContent = 'Décollage…';
   $('#flight-overlay').classList.remove('hidden');
   $('#hud').classList.add('hidden');
-  cinematic = { t: 0, ms: m.ms, cruise: false };
+  $('#cabin-route').textContent = `${a.flag} ${a.name} → ${b.flag} ${b.name}`;
+  cinematic = { t: 0, ms: m.ms, cruise: false, from: m.from, to: m.to };
 });
 // Joueurs bloqués (liste propre à cet appareil)
 const BLOCK_KEY = 'terravida:blocked';
@@ -1319,7 +1395,7 @@ net.on('kicked', (m) => {
 
 // Outils de test automatisé (uniquement avec ?debug dans l'URL)
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__terra = { game, me, world, scene, camera, cam };
+  window.__terra = { game, me, world, scene, camera, cam, get cabin() { return cabin; }, get cinematic() { return cinematic; } };
   const hour = new URLSearchParams(location.search).get('hour');
   if (hour) World.hourOverride = Number(hour);
 }
