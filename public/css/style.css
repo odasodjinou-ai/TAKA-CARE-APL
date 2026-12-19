@@ -223,3 +223,16 @@ body:not(.touch-on) #wheel { left: auto; right: 260px; width: 160px; height: 160
   #speedo.driving { bottom: 300px; right: 10px; font-size: 1.2rem; }
 }
 .touch-on.in-car #touch { display: none; }
+
+/* Vol en cabine */
+#cabin-ui { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+.cabin-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: min(460px, 86vw); background: rgba(8, 47, 73, 0.72); border: 1px solid rgba(186, 230, 253, 0.25); border-radius: 14px; padding: 8px 14px 12px; text-align: center; color: #e0f2fe; backdrop-filter: blur(6px); font-weight: 600; }
+.cabin-bar .flight-track { margin: 4px 0 0; height: 16px; border-bottom-color: rgba(186, 230, 253, 0.5); }
+#cabin-plane { position: absolute; left: 0; bottom: -11px; font-size: 18px; transition: left 0.2s linear; }
+.cabin-actions { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: auto; }
+.cabin-actions .btn { background: rgba(8, 47, 73, 0.8); color: #e0f2fe; border-color: rgba(186, 230, 253, 0.3); }
+
+/* Aéronefs : boutons monter / descendre à la place du frein à main */
+#drive-buttons .air-only { display: none; }
+body.in-air #drive-buttons .air-only { display: flex; }
+body.in-air #drive-buttons .ground-only { display: none; }

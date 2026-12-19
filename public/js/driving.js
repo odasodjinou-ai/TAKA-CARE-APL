@@ -107,3 +107,96 @@ export class Driving {
     return Math.round(Math.abs(this.vf) * 3.6 * 1.6);
   }
 }
+
+/**
+ * Pilotage arcade d'un hélicoptère ou d'un avion léger.
+ * Entrées : throttle ∈ [-1,1] (gaz / frein), steer ∈ [-1,1] (+1 = droite), lift ∈ [-1,1] (monter / descendre).
+ * Hélicoptère : décolle à la verticale ; throttle incline vers l'avant/l'arrière.
+ * Avion : roule au sol, décolle au-delà de la vitesse de rotation en tirant (lift > 0), décroche si trop lent.
+ */
+export class Flight {
+  constructor(vehicle, maxAltitude = 320) {
+    this.v = vehicle;
+    this.heli = vehicle.body === 'heli';
+    this.maxAlt = maxAltitude;
+    this.reset(0);
+  }
+
+  reset(heading) {
+    this.heading = heading;
+    this.vf = 0;
+    this.vy = 0;
+    this.y = 0;
+    this.steer = 0;
+    this.pitch = 0;
+    this.roll = 0;
+    this.lean = 0;
+    this.gear = 1;
+    this.rpm = 900;
+    this.power = 0; // régime moteur 0..1 (son, rotors)
+  }
+
+  get airborne() {
+    return this.y > 0.05;
+  }
+
+  get vRotate() {
+    return this.v.speed * 0.42; // vitesse de décollage d'un avion
+  }
+
+  update(dt, { throttle = 0, steer = 0, lift = 0 }) {
+    const max = this.v.speed;
+    this.steer += (-steer * 0.5 - this.steer) * Math.min(1, dt * 5);
+    if (this.heli) {
+      // Puissance : au ralenti au sol, élevée en vol
+      const wantPower = lift > 0 || this.airborne ? 0.6 + Math.max(0, lift) * 0.4 : 0.15;
+      this.power += (wantPower - this.power) * Math.min(1, dt * 1.5);
+      const climb = this.power > 0.5 ? lift * 9 : -4;
+      this.vy += (climb - this.vy) * Math.min(1, dt * 2.5);
+      if (this.airborne) {
+        this.vf += (throttle * max - this.vf) * Math.min(1, dt * 0.9);
+        this.heading -= steer * 1.1 * dt;
+      } else {
+        this.vf *= Math.exp(-6 * dt);
+      }
+      this.pitch += (-(this.vf / max) * 0.22 - throttle * 0.06 - this.pitch) * Math.min(1, dt * 3);
+      this.roll += (steer * 0.25 * (this.airborne ? 1 : 0) - this.roll) * Math.min(1, dt * 3);
+    } else {
+      const t = throttle;
+      this.power += (Math.max(0.2, t) - this.power) * Math.min(1, dt * 1.2);
+      if (t > 0) this.vf += this.v.accel * t * Math.max(0.05, 1 - (this.vf / max) ** 2) * dt;
+      else if (t < 0 && !this.airborne) this.vf += 9 * t * dt; // freins de roues
+      this.vf -= (0.08 + 0.0004 * this.vf * this.vf) * dt * Math.sign(this.vf);
+      this.vf = Math.max(this.airborne ? 0 : -2, Math.min(max, this.vf));
+      const fast = this.vf > this.vRotate;
+      if (this.airborne) {
+        // Montée / descente selon la profondeur, décrochage si trop lent
+        const target = lift * this.vf * 0.35 - (this.vf < this.vRotate * 0.8 ? 7 : 0);
+        this.vy += (target - this.vy) * Math.min(1, dt * 1.8);
+        this.heading -= steer * 0.55 * dt; // virage incliné
+        this.roll += (steer * 0.5 - this.roll) * Math.min(1, dt * 2.5);
+      } else {
+        this.vy = fast && lift > 0 ? 3 : 0; // rotation : on tire sur le manche
+        this.heading -= steer * Math.min(1, Math.abs(this.vf) / 8) * 0.6 * dt; // roulage
+        this.roll += (0 - this.roll) * Math.min(1, dt * 4);
+      }
+      this.pitch += (-(this.airborne ? this.vy * 0.03 : 0) - this.pitch) * Math.min(1, dt * 3);
+    }
+    this.y = Math.min(this.maxAlt, Math.max(0, this.y + this.vy * dt));
+    if (this.y === 0 && this.vy < 0) this.vy = 0;
+    if (this.y >= this.maxAlt && this.vy > 0) this.vy = 0;
+    this.rpm = 900 + this.power * 5200;
+    const s = Math.sin(this.heading);
+    const c = Math.cos(this.heading);
+    return { dx: s * this.vf * dt, dz: c * this.vf * dt };
+  }
+
+  /** Choc (au sol uniquement). */
+  impact(strength) {
+    if (strength > 0.05) this.vf *= strength > 0.4 ? -0.2 : 0.5;
+  }
+
+  get kmh() {
+    return Math.round(Math.abs(this.vf) * 3.6 * 2.2);
+  }
+}

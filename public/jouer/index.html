@@ -87,9 +87,11 @@
         </div>
         <div id="drive-right">
           <div id="drive-buttons">
-            <button class="btn" type="button" data-act="hand" title="Frein à main (Espace)">🅿️<span>Frein à main</span></button>
+            <button class="btn air-only" type="button" data-act="up" title="Monter (Espace)">⬆️<span>Monter</span></button>
+            <button class="btn air-only" type="button" data-act="down" title="Descendre (Maj)">⬇️<span>Descendre</span></button>
+            <button class="btn ground-only" type="button" data-act="hand" title="Frein à main (Espace)">🅿️<span>Frein à main</span></button>
             <button class="btn" type="button" data-act="horn" title="Klaxon (B)">📯<span>Klaxon</span></button>
-            <button class="btn" type="button" data-act="exit" title="Descendre (V)">🚪<span>Descendre</span></button>
+            <button class="btn" type="button" data-act="exit" title="Sortir du véhicule (V)">🚪<span>Sortir</span></button>
           </div>
           <div id="pedals">
             <button type="button" id="pedal-brake" class="pedal brake" title="Frein / marche arrière (S)"><i></i><span>FREIN</span></button>
@@ -139,6 +141,17 @@
         <div id="flight-route"></div>
         <div class="flight-track"><div id="flight-plane">✈</div></div>
         <div class="muted" id="flight-status">Embarquement…</div>
+      </div>
+    </div>
+
+    <div id="cabin-ui" class="hidden">
+      <div class="cabin-bar">
+        <div id="cabin-route"></div>
+        <div class="flight-track"><div id="cabin-plane">✈</div></div>
+      </div>
+      <div class="cabin-actions">
+        <button class="btn" id="cabin-window">🪟 Hublot</button>
+        <button class="btn" id="cabin-land">⏩ Atterrir</button>
       </div>
     </div>
 

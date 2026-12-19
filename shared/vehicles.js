@@ -30,6 +30,8 @@ export const CATEGORIES = {
   truck: 'Camions',
   bus: 'Bus',
   moto: 'Motos',
+  heli: 'Hélicoptères',
+  plane: 'Avions privés',
 };
 
 // id | marque | modèle | carrosserie | prix | monnaie (c = Cauris, v = Vida) | km/h max | 0-100 km/h (s) | options
@@ -93,6 +95,12 @@ savane-zem|savane|Zém 125|moto|1500|c|105|9|
 dragonfly-scoot|dragonfly|Scoot EV|moto|2000|c|80|8|e
 sakura-hayate|sakura|Hayate 600|moto|9000|c|220|3.6|
 rossa-corsa|rossa|Corsa 1000|moto|22000|c|290|2.9|l
+savane-colibri|savane|Colibri H2|heli|450|v|240|8|
+aurora-skylift|aurora|SkyLift eVTOL|heli|650|v|220|6|e
+thornbury-kestrel|thornbury|Kestrel VIP|heli|900|v|290|7|l
+nordvik-fjord|nordvik|Fjord 182|plane|500|v|260|9|
+sakura-hikari|sakura|Hikari Jet|plane|1200|v|780|6|l
+liberty-eagle|liberty|Eagle Biz Jet|plane|1600|v|900|5.5|lp
 `;
 
 export const VEHICLES = Object.freeze(
@@ -100,6 +108,9 @@ export const VEHICLES = Object.freeze(
     .split('\n')
     .map((line) => {
       const [id, brand, model, body, price, cur, kmh, zeroTo100, opts = ''] = line.split('|');
+      const air = body === 'heli' || body === 'plane';
+      // Échelle de jeu : la ville fait 400 m ; les aéronefs sont plafonnés pour rester pilotables
+      const scale = air ? 2.2 : 1.6;
       return Object.freeze({
         id,
         brand,
@@ -109,8 +120,9 @@ export const VEHICLES = Object.freeze(
         price: Number(price),
         currency: cur === 'v' ? 'vida' : 'cauris',
         kmh: Number(kmh),
-        speed: Number(kmh) / 3.6 / 1.6, // m/s en jeu (échelle réduite : la ville fait 400 m)
-        accel: ((100 / 3.6 / Number(zeroTo100)) / 1.6) * 1.15, // m/s² en jeu (même échelle que speed)
+        speed: Math.min(Number(kmh) / 3.6 / scale, 75), // m/s en jeu (échelle réduite : la ville fait 400 m)
+        accel: ((100 / 3.6 / Number(zeroTo100)) / scale) * 1.15, // m/s² en jeu (même échelle que speed)
+        air, // hélicoptère ou avion : peut voler
         electric: opts.includes('e'),
         premiumOnly: opts.includes('p'),
         taxi: opts.includes('t'),
@@ -122,3 +134,7 @@ export const VEHICLES = Object.freeze(
 export const VEHICLE_BY_ID = new Map(VEHICLES.map((v) => [v.id, v]));
 export const DEFAULT_VEHICLE = 'sakura-kora';
 export const MAX_VEHICLE_SPEED = Math.max(...VEHICLES.map((v) => v.speed));
+/** Vitesse max au sol (contrôle anti-triche des voitures, indépendant des aéronefs). */
+export const MAX_GROUND_SPEED = Math.max(...VEHICLES.filter((v) => !v.air).map((v) => v.speed));
+/** Altitude maximale autorisée en vol (m). */
+export const MAX_ALTITUDE = 320;

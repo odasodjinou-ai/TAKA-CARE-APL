@@ -1,8 +1,8 @@
 # Terra Vida
 
 Jeu de vie en monde ouvert **multijoueur**, jouable dans le navigateur (ordinateur et mobile) :
-voyage dans **197 pays** via leurs aéroports, exerce un **métier**, conduis **45 véhicules**,
-personnalise ton **skin**, fonde ta **famille** et deviens **⭐ Premium**.
+voyage dans **197 pays** via leurs aéroports, exerce un **métier**, conduis ou pilote **64 véhicules** (voitures, motos, hélicoptères, avions),
+personnalise ton **skin**, fonde ta **famille** et deviens **⭐ Premium** ou **👑 VIP**.
 
 ## Lancer le jeu
 
@@ -24,15 +24,18 @@ Variables : `PORT` (défaut 3000), `DATA_FILE` (défaut `data/db.json`).
 |---|---|
 | Monde | Une ville + un aéroport générés pour chaque pays, 6 climats (tempéré, méditerranéen, désert, savane, tropical, neige), relief, mer, végétation, circulation, cycle jour/nuit partagé (1 jour = 24 min) |
 | Graphismes | Three.js : ciel physique, ombres douces, tone mapping ACES, reflets, façades éclairées la nuit, lampadaires |
-| Voyages | Comptoir de l'aéroport → billet (400 Ʋ régional, 1 100 Ʋ international) → cinématique de décollage → arrivée dans le pays |
+| Voyages | Comptoir de l'aéroport → billet (400 🐚 régional, 1 100 🐚 international) → décollage → **vol en cabine** : place côté hublot, on tourne la tête dans l'avion, l'hôtesse sert un repas, nuages, relief et monuments naturels survolés (Kilimandjaro, Alpes, Himalaya, Grand Canyon, Andes, Uluru, Sahara…), écran de bord avec la carte du vol ; atterrissage anticipé possible |
+| Monuments | Deux grandes places par ville avec les monuments emblématiques du pays : Tour Eiffel et Arc de Triomphe (France), Statue de l'Amazone et Porte du Non-Retour (Bénin), Statue de la Liberté, pyramides, Big Ben, Colisée, pagode et torii, Christ Rédempteur, Monument de la Renaissance, basilique, minaret, mausolée de marbre, gratte-ciel record… et, ailleurs, les lieux typiques de la région (place de l'Indépendance, grand marché, cathédrale, grande mosquée) |
 | Métiers | Livreur, Chauffeur de taxi (voiture obligatoire), Ambulancier, Policier — missions enchaînées, payées par le serveur |
-| Skins | Teint, cheveux, haut, pantalon, chapeau (couleurs libres) ; boutique de vêtements (casquette, cowboy, boubou, costume, couronne…) |
-| Véhicules | 45 modèles de 11 marques fictives (Japon, Corée, Allemagne, France, Italie, R.-U., USA, Chine, Suède, Bénin, Norvège) : citadines, berlines, breaks, SUV, pick-up, sportives, supercars, minibus (gbaka), camion, bus, motos (zémidjan). Carrosserie profilée, vitrage, optiques, jantes à rayons, phares la nuit, boîte auto, frein à main/dérapage, roulis, son moteur synthétisé, compteur |
+| Skins | Silhouette homme/femme, barbe, teint, cheveux, haut, pantalon, chapeau (couleurs libres) ; boutique de vêtements (casquette, cowboy, boubou, costume, couronne…) |
+| Véhicules | 64 modèles de 11 marques fictives (Japon, Corée, Allemagne, France, Italie, R.-U., USA, Chine, Suède, Bénin, Norvège) : citadines, berlines, breaks, familiales, SUV, tout-terrain (jeeps), pick-up, sportives, supercars, minibus (gbaka), camion, bus, motos (zémidjan), **hélicoptères et avions privés pilotables**. Supercars, hélicoptères et avions se paient en Vida, tout le reste en Cauris. Volant et pédales à l'écran. Carrosserie profilée, vitrage, optiques, jantes à rayons, phares la nuit, boîte auto, frein à main/dérapage, roulis, son moteur synthétisé, compteur |
 | Maisons familiales | Quartier résidentiel dans chaque pays (avenue à l'ouest de la ville) : 14 terrains — Maison 15 000 🐚, Villa avec garage 40 000 🐚, Villa de luxe avec piscine 120 000 🐚. Achat par le chef avec la **cagnotte familiale** (alimentée par tous les membres), 2 maisons max par famille, revente à 60 %. Plaque au nom de la famille, couleurs des murs et du toit au choix, apparition à la maison et bouton « 🏠 Rentrer » |
 | Maison connectée | **Garage** selon la taille (abri 1 place, villa 2, luxe 3) : garer, sortir, emprunter le véhicule d'un membre (retour automatique en descendant). **Caméras de surveillance** (2 / 4 / 6) en direct sur le **téléphone** (touche T) avec journal des passages. **Appareils** : lumières, porte du garage motorisée, alarme (sirène + alerte de la famille en cas d'intrusion), musique, éclairage de piscine — pilotables à distance par le téléphone ou sur place par les **interrupteurs physiques** (touche E) |
 | Monnaies | **Cauris 🐚** (argent du jeu, gagné par les métiers) et **Vida Ʋ** (monnaie de l'application, achetée en argent réel) |
 | Paiements | MTN MoMo, Moov Money, Celtiis Cash, Wave, Orange Money, PayPal/carte ; reçu numéroté imprimable pour chaque paiement, historique |
 | Premium ⭐ | 3 mois : 1 000 FCFA (100 Ʋ) la 1re fois, 1 600 FCFA (160 Ʋ) ensuite ; badge doré, +50 % de salaire, −30 % sur les vols, véhicules exclusifs |
+| Pass VIP 👑 | 30 jours : 1 500 FCFA (150 Ʋ) ; −25 % sur tous les véhicules payés en Cauris, badge 👑 |
+| Passants | Des habitants aux tenues variées marchent sur les trottoirs |
 | Familles | Création, invitations, chat familial, virements entre membres, transmission du rôle de chef |
 | Serveurs | 5 salons indépendants (40 joueurs max), chat, joueurs visibles seulement dans le même pays |
 

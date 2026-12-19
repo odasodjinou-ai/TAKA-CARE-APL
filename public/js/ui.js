@@ -431,6 +431,8 @@ export const PANELS = {
       ['E', 'Interagir (emplois, boutique, concession, aéroport)'],
       ['V', 'Sortir / ranger ton véhicule'],
       ['Espace (en voiture)', 'Frein à main / dérapage'],
+      ['Espace · Maj (en vol)', 'Hélicoptère / avion : monter · descendre (Z/S : gaz, Q/D : virer)'],
+      ['En avion de ligne', 'Glisser ou flèches : tourner la tête · 🪟 Hublot · ⏩ Atterrir'],
       ['B · M', 'Klaxon · couper le son'],
       ['P', '💎 Vida, Premium et reçus'],
       ['C · G · H', 'Garde-robe · Famille · Aide'],

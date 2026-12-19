@@ -4,6 +4,7 @@
 import { COUNTRY_BY_CODE } from './countries.js';
 import { LOTS, RESIDENTIAL } from './houses.js';
 import { RIVER, BRIDGE, HIGHWAY, TOLL, APARTMENTS } from './city.js';
+import { landmarksFor, LANDMARK_SITES } from './landmarks.js';
 
 import { WORLD, ROAD_LINES } from './roadlines.js';
 export { WORLD, ROAD_LINES };
@@ -154,9 +155,18 @@ export function getLayout(code) {
   const blockCenters = ROAD_LINES.slice(0, -1).map((l) => l + WORLD.roadStep / 2);
   const inner = WORLD.roadStep - WORLD.roadWidth - WORLD.sidewalk * 2; // 44 m
 
+  // Monuments iconiques : chacun occupe une grande place pavée
+  const landmarks = landmarksFor(country);
+  const siteKeys = new Set(LANDMARK_SITES.map((s) => s.key));
+  for (const lm of landmarks) {
+    const [w, d] = lm.size;
+    colliders.push({ minX: lm.x - w / 2, maxX: lm.x + w / 2, minZ: lm.z - d / 2, maxZ: lm.z + d / 2 });
+  }
+
   for (const bx of blockCenters) {
     for (const bz of blockCenters) {
       const key = `${bx},${bz}`;
+      if (siteKeys.has(key)) continue;
       const special = specialBlocks.get(key);
       if (special) {
         addBox({ x: bx, z: bz, w: 34, d: 34, h: special.id === 'apartments' ? 19 : 11, color: '#f8fafc', kind: 'special', place: special.id });
@@ -256,6 +266,7 @@ export function getLayout(code) {
     buildings,
     colliders,
     parks,
+    landmarks,
     trees,
     poi,
     spawn: { x: 4, z: 6 },

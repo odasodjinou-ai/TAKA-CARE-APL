@@ -245,6 +245,6 @@ test('pass VIP : payé en Vida, −25 % sur les véhicules en Cauris uniquement'
   assert.equal(p.money, before - VEHICLE_BY_ID.get('sakura-ridge').price);
 });
 
-test('monnaies : seuls les supercars se paient en Vida', () => {
-  for (const v of VEHICLES) assert.equal(v.currency, v.body === 'super' ? 'vida' : 'cauris', v.id);
+test('monnaies : seuls les supercars, hélicoptères et avions se paient en Vida', () => {
+  for (const v of VEHICLES) assert.equal(v.currency, ['super', 'heli', 'plane'].includes(v.body) ? 'vida' : 'cauris', v.id);
 });

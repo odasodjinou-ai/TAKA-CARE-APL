@@ -189,4 +189,4 @@ export function flightPrice(from, to, premium = false) {
   return premium ? Math.round(base * (1 - PREMIUM.flightDiscount)) : base;
 }
 
-export const FLIGHT_DURATION_MS = 7000;
+export const FLIGHT_DURATION_MS = 45000; // vol en cabine (le passager peut atterrir plus tôt)

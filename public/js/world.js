@@ -12,6 +12,7 @@ import { formatMoney } from '/shared/catalog.js';
 import { INTERSECTIONS, STOP_OFFSET, lightState, HIGHWAY, RIVER, BRIDGE, TOLL, APARTMENTS } from '/shared/city.js';
 import { interiorLayout, ORIGIN } from '/shared/interiors.js';
 import { Character } from './character.js';
+import { buildLandmark, animateLandmark } from './landmarks.js';
 
 const DAY_SECONDS = 24 * 60; // une journée = 24 minutes réelles
 
@@ -606,6 +607,8 @@ export class World {
       this.traffic.push({ car, line, alongX, dir, t: -190 + r2() * 380, speed: 9 + r2() * 6 });
     }
 
+    // Monuments iconiques du pays (façade tournée vers le centre-ville)
+    this.landmarks = layout.landmarks.map((lm) => add(buildLandmark(lm, country, lm.z < 0 ? 0 : Math.PI)));
     this.buildPedestrians(mulberry32(layout.seed ^ 0x9e37));
     this.updateEnvironment(true);
   }
@@ -1211,6 +1214,8 @@ export class World {
     this.sun.position.copy(focus).addScaledVector(lightDir, 200);
     this.sun.target.position.copy(focus);
     this.stars.position.copy(focus);
+
+    for (const lm of this.landmarks ?? []) if (Math.abs(lm.position.x - focus.x) < 250 && Math.abs(lm.position.z - focus.z) < 250) animateLandmark(lm, dt, time);
 
     // Passants (seuls ceux proches du joueur sont animés et affichés)
     for (const p of this.pedestrians) {

@@ -189,6 +189,20 @@ test('vol : billet débité, changement de pays, visibilité par pays', async ()
   assert.equal(last(b.ws, 'pjoin').p.name, 'Alice');
 });
 
+test('vol : le passager peut atterrir plus tôt (une seule arrivée)', async () => {
+  const { join, walkTo } = setup();
+  const a = join('Alice', 'FR');
+  walkTo(a, PLACES.airport.door.x, PLACES.airport.door.z);
+  a.send('flight', { to: 'JP' });
+  a.send('flightSkip');
+  assert.equal(last(a.ws, 'zone').country, 'JP');
+  const zones = a.ws.sent.filter((m) => m.t === 'zone').length;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(a.ws.sent.filter((m) => m.t === 'zone').length, zones, 'pas de seconde arrivée');
+  a.send('flightSkip'); // sans vol en cours : sans effet
+  assert.equal(a.ws.sent.filter((m) => m.t === 'zone').length, zones);
+});
+
 test('familles : création, invitation, adhésion, virement et chat', () => {
   const { join } = setup();
   const a = join('Alice');
