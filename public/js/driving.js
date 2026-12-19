@@ -119,6 +119,8 @@ export class Flight {
     this.v = vehicle;
     this.heli = vehicle.body === 'heli';
     this.maxAlt = maxAltitude;
+    // Poussée minimale : vitesse de décollage atteinte en ~5 s sur une rue de la ville
+    this.accel = Math.max(vehicle.accel, this.vRotate / 5);
     this.reset(0);
   }
 
@@ -164,7 +166,7 @@ export class Flight {
     } else {
       const t = throttle;
       this.power += (Math.max(0.2, t) - this.power) * Math.min(1, dt * 1.2);
-      if (t > 0) this.vf += this.v.accel * t * Math.max(0.05, 1 - (this.vf / max) ** 2) * dt;
+      if (t > 0) this.vf += this.accel * t * Math.max(0.05, 1 - (this.vf / max) ** 2) * dt;
       else if (t < 0 && !this.airborne) this.vf += 9 * t * dt; // freins de roues
       this.vf -= (0.08 + 0.0004 * this.vf * this.vf) * dt * Math.sign(this.vf);
       this.vf = Math.max(this.airborne ? 0 : -2, Math.min(max, this.vf));
