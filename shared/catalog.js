@@ -124,7 +124,13 @@ export const DEFAULT_SKIN = Object.freeze({
   hat: 'none',
   car: DEFAULT_VEHICLE,
   carColor: '#dc2626',
+  body: 'm',
+  beard: 'none',
 });
+
+/** Silhouettes et barbes : choix gratuits de la garde-robe. */
+export const BODY_TYPES = Object.freeze({ m: 'Homme', f: 'Femme' });
+export const BEARDS = Object.freeze({ none: 'Aucune', stubble: 'De trois jours', goatee: 'Bouc', full: 'Barbe pleine' });
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const COLOR_FIELDS = ['tone', 'hairColor', 'topColor', 'pants', 'carColor'];
@@ -147,6 +153,11 @@ export function validateSkin(input, owned) {
     if (!ownedSet.has(id)) return { ok: false, error: `Tu ne possèdes pas « ${ITEMS[id].name} ».` };
     skin[slot] = input[slot];
   }
+  // Champs ajoutés plus tard : absents = valeur par défaut (anciens comptes)
+  skin.body = input.body ?? DEFAULT_SKIN.body;
+  skin.beard = input.beard ?? DEFAULT_SKIN.beard;
+  if (!BODY_TYPES[skin.body]) return { ok: false, error: 'Silhouette inconnue.' };
+  if (!BEARDS[skin.beard]) return { ok: false, error: 'Barbe inconnue.' };
   return { ok: true, skin };
 }
 

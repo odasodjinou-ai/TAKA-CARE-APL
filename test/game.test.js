@@ -60,6 +60,18 @@ test('la carte est déterministe et le spawn / les portes sont accessibles', () 
   }
 });
 
+test('silhouette et barbe : valeurs par défaut pour les anciens skins, valeurs inconnues refusées', () => {
+  const { body, beard, ...old } = DEFAULT_SKIN;
+  const r = validateSkin(old, DEFAULT_OWNED);
+  assert.equal(r.skin.body, 'm');
+  assert.equal(r.skin.beard, 'none');
+  assert.ok(validateSkin({ ...DEFAULT_SKIN, body: 'f', beard: 'full' }, DEFAULT_OWNED).ok);
+  assert.equal(validateSkin({ ...DEFAULT_SKIN, body: 'x' }, DEFAULT_OWNED).ok, false);
+  assert.equal(validateSkin({ ...DEFAULT_SKIN, beard: '<b>' }, DEFAULT_OWNED).ok, false);
+  void body;
+  void beard;
+});
+
 test('validation des skins : couleurs, objets inconnus et non possédés', () => {
   assert.ok(validateSkin(DEFAULT_SKIN, DEFAULT_OWNED).ok);
   assert.equal(validateSkin({ ...DEFAULT_SKIN, tone: 'red' }, DEFAULT_OWNED).ok, false);

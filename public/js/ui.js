@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   JOBS, ITEMS, itemsBySlot, flightPrice, formatMoney, formatVida, formatXof, formatPrice, FAMILY_CREATION_COST,
-  VIDA_PACKS, PREMIUM, EXCHANGE, PAYMENT_METHODS,
+  VIDA_PACKS, PREMIUM, EXCHANGE, PAYMENT_METHODS, BODY_TYPES, BEARDS,
 } from '/shared/catalog.js';
 import { VEHICLES, VEHICLE_BY_ID, BRANDS, CATEGORIES } from '/shared/vehicles.js';
 import { createCar, disposeCar } from './vehicles.js';
@@ -332,6 +332,17 @@ export const PANELS = {
             .map((it) => h('option', { value: it.value, selected: skin[slot] === it.value }, it.name)),
         ),
       );
+    const choice = (key, label, options) =>
+      h(
+        'label',
+        {},
+        label,
+        h(
+          'select',
+          { onchange: (e) => ((skin[key] = e.target.value), game.previewSkin(skin)) },
+          Object.entries(options).map(([v, name]) => h('option', { value: v, selected: (skin[key] ?? Object.keys(options)[key === 'body' ? 0 : 0]) === v }, name)),
+        ),
+      );
     return h(
       'div',
       {},
@@ -339,6 +350,7 @@ export const PANELS = {
       h('div', { class: 'row' }, color('tone', 'Teint'), color('hairColor', 'Cheveux')),
       h('div', { class: 'row' }, color('topColor', 'Haut'), color('pants', 'Pantalon')),
       h('div', { class: 'row' }, select('hair', 'Coiffure'), select('top', 'Haut'), select('hat', 'Chapeau')),
+      h('div', { class: 'row' }, choice('body', 'Silhouette', BODY_TYPES), choice('beard', 'Barbe', BEARDS)),
       h('button', { class: 'btn primary big', onclick: () => (game.saveSkin(skin), closePanel()) }, 'Enregistrer'),
     );
   },

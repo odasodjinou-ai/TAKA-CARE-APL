@@ -11,6 +11,7 @@ import { LOTS, HOUSE_TIERS, RESIDENTIAL, DEFAULT_HOUSE_COLORS } from '/shared/ho
 import { formatMoney } from '/shared/catalog.js';
 import { INTERSECTIONS, STOP_OFFSET, lightState, HIGHWAY, RIVER, BRIDGE, TOLL, APARTMENTS } from '/shared/city.js';
 import { interiorLayout, ORIGIN } from '/shared/interiors.js';
+import { Character } from './character.js';
 
 const DAY_SECONDS = 24 * 60; // une journée = 24 minutes réelles
 
@@ -202,6 +203,9 @@ export class World {
     scene.add(this.root);
     this.trafficGroup = new THREE.Group(); // véhicules : matériaux partagés, libérés à part
     scene.add(this.trafficGroup);
+    this.pedGroup = new THREE.Group(); // passants (libérés à part)
+    scene.add(this.pedGroup);
+    this.pedestrians = [];
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.envTimer = 0;
     this.nightMaterials = [];
@@ -602,7 +606,39 @@ export class World {
       this.traffic.push({ car, line, alongX, dir, t: -190 + r2() * 380, speed: 9 + r2() * 6 });
     }
 
+    this.buildPedestrians(mulberry32(layout.seed ^ 0x9e37));
     this.updateEnvironment(true);
+  }
+
+  /** Passants : marchent sur les trottoirs entre deux carrefours, avec des tenues variées. */
+  buildPedestrians(r) {
+    const pick = (a) => a[Math.floor(r() * a.length)];
+    const tones = ['#3b2414', '#5c3a21', '#7a4a2a', '#a0673a', '#c68642', '#e0b48f', '#f1d1b5'];
+    const tops = ['tshirt', 'tshirt', 'hoodie', 'jacket', 'suit', 'boubou'];
+    const colors = ['#2563eb', '#dc2626', '#16a34a', '#f59e0b', '#7c3aed', '#0f766e', '#f8fafc', '#111827', '#db2777', '#b45309'];
+    const pants = ['#1f2937', '#1e3a8a', '#44403c', '#0f172a', '#78716c'];
+    const starts = ROAD_LINES.slice(0, -1);
+    for (let i = 0; i < 16; i++) {
+      const body = r() < 0.5 ? 'f' : 'm';
+      const skin = {
+        tone: pick(tones),
+        hair: body === 'f' ? pick(['long', 'braids', 'afro', 'long']) : pick(['short', 'afro', 'bald', 'short', 'braids']),
+        hairColor: pick(['#120c08', '#1b120c', '#3b2414', '#6b3f1f']),
+        top: pick(tops),
+        topColor: pick(colors),
+        pants: pick(pants),
+        hat: r() < 0.15 ? pick(['cap', 'beanie']) : 'none',
+        body,
+        beard: body === 'm' && r() < 0.3 ? pick(['stubble', 'goatee', 'full']) : 'none',
+      };
+      const char = new Character(skin);
+      char.group.traverse((o) => o.isMesh && (o.castShadow = false));
+      this.pedGroup.add(char.group);
+      // Tronçon de trottoir le long d'une route, entre deux carrefours
+      const side = r() < 0.5 ? -1 : 1;
+      const from = pick(starts) + 9;
+      this.pedestrians.push({ char, alongX: r() < 0.5, off: pick(ROAD_LINES) + side * 6.4, from, to: from + 42, t: from + r() * 42, dir: r() < 0.5 ? 1 : -1, speed: 1.1 + r() * 0.5, pause: 0 });
+    }
   }
 
   /** Feux tricolores : 4 poteaux par carrefour, lampes instanciées dont la couleur suit le cycle partagé. */
@@ -1089,6 +1125,11 @@ export class World {
   }
 
   clear() {
+    for (const p of this.pedestrians) {
+      this.pedGroup.remove(p.char.group);
+      p.char.dispose?.();
+    }
+    this.pedestrians = [];
     for (const hs of this.houses?.values() ?? []) {
       for (const c of [...hs.cars.children]) {
         hs.cars.remove(c);
@@ -1170,6 +1211,29 @@ export class World {
     this.sun.position.copy(focus).addScaledVector(lightDir, 200);
     this.sun.target.position.copy(focus);
     this.stars.position.copy(focus);
+
+    // Passants (seuls ceux proches du joueur sont animés et affichés)
+    for (const p of this.pedestrians) {
+      const x = p.alongX ? p.t : p.off;
+      const z = p.alongX ? p.off : p.t;
+      const near = Math.abs(x - focus.x) < 120 && Math.abs(z - focus.z) < 120;
+      p.char.group.visible = near;
+      if (!near) continue;
+      if (p.pause > 0) {
+        p.pause -= dt;
+        p.char.animate(dt, 0, false);
+      } else {
+        p.t += p.speed * p.dir * dt;
+        if (p.t > p.to || p.t < p.from) {
+          p.dir *= -1; // demi-tour au bout du trottoir, petite pause
+          p.t = THREE.MathUtils.clamp(p.t, p.from, p.to);
+          p.pause = 1 + Math.random() * 2.5;
+        }
+        p.char.animate(dt, p.speed, false);
+      }
+      p.char.group.position.set(x, 0, z);
+      p.char.group.rotation.y = p.alongX ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
+    }
 
     this.updateTrafficLights();
     for (const t of this.traffic) {
