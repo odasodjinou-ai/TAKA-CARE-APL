@@ -192,3 +192,34 @@ kbd { background: #1e293b; border: 1px solid var(--border); border-radius: 5px; 
 .toggle.on i { left: 23px; }
 .cctv { width: 100%; border-radius: 8px; background: #000; display: block; margin: 6px 0; image-rendering: pixelated; }
 .phone-list li { font-size: 0.8rem; padding: 6px 8px; }
+
+/* --- Conduite : volant et pédales --- */
+#drive { position: absolute; inset: auto 0 0 0; height: 0; pointer-events: none; }
+#drive > * { pointer-events: auto; position: absolute; }
+#wheel { width: 190px; height: 190px; left: 24px; bottom: 96px; touch-action: none; cursor: grab; filter: drop-shadow(0 8px 16px #0008); user-select: none; }
+#wheel svg { width: 100%; height: 100%; transition: transform 0.04s linear; }
+#wheel.drag { cursor: grabbing; }
+#drive-right { right: 20px; bottom: 96px; display: grid; gap: 10px; justify-items: end; }
+#drive-buttons { display: flex; gap: 6px; }
+#drive-buttons .btn { display: flex; flex-direction: column; align-items: center; font-size: 1.1rem; padding: 6px 10px; background: var(--panel); }
+#drive-buttons .btn span { font-size: 0.65rem; color: var(--muted); }
+#drive-buttons .btn.on { background: #b91c1c; }
+#pedals { display: flex; gap: 12px; align-items: flex-end; }
+.pedal { position: relative; border: 0; cursor: pointer; touch-action: none; user-select: none; border-radius: 12px 12px 18px 18px; background: linear-gradient(#4b5563, #1f2937); box-shadow: 0 6px 0 #0b0f17, 0 10px 18px #0008; color: #e5e7eb; font: 800 0.66rem/1 system-ui, sans-serif; letter-spacing: 0.08em; display: grid; place-items: end center; padding-bottom: 10px; transition: transform 0.06s, box-shadow 0.06s; }
+.pedal i { position: absolute; inset: 10px 10px 28px; border-radius: 6px; background: repeating-linear-gradient(0deg, #111827 0 6px, #374151 6px 10px); }
+.pedal.brake { width: 92px; height: 92px; }
+.pedal.gas { width: 66px; height: 128px; }
+.pedal.gas span { color: #86efac; }
+.pedal.brake span { color: #fca5a5; }
+.pedal.down { transform: translateY(6px) scale(0.97); box-shadow: 0 0 0 #0b0f17, 0 4px 10px #0008; }
+#speedo.driving { right: 20px; bottom: 360px; }
+/* Ordinateur : tout le groupe à droite (le chat occupe la gauche) */
+body:not(.touch-on) #wheel { left: auto; right: 260px; width: 160px; height: 160px; bottom: 90px; opacity: 0.92; }
+@media (max-width: 720px) {
+  #wheel { width: 150px; height: 150px; left: 12px; bottom: 80px; }
+  #drive-right { right: 10px; bottom: 80px; }
+  .pedal.brake { width: 78px; height: 78px; }
+  .pedal.gas { width: 58px; height: 112px; }
+  #speedo.driving { bottom: 300px; right: 10px; font-size: 1.2rem; }
+}
+.touch-on.in-car #touch { display: none; }

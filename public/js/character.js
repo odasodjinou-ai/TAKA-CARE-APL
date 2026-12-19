@@ -1,107 +1,194 @@
-// Personnage humanoïde procédural, entièrement personnalisable (skins).
+// Personnage humanoïde procédural aux proportions réalistes (≈ 1,75 m), entièrement
+// personnalisable : torse modelé (poitrine, taille, hanches), bras et jambes articulés
+// (épaules, coudes, poignets, hanches, genoux), mains, visage (yeux, sourcils, nez,
+// bouche, oreilles), vêtements par zones, et une marche naturelle.
 import * as THREE from 'three';
 
 const std = (color, roughness = 0.8, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...extra });
 
-// Géométries partagées entre tous les personnages (économie de mémoire GPU)
-const G = {
-  leg: new THREE.CapsuleGeometry(0.095, 0.62, 4, 10),
-  arm: new THREE.CapsuleGeometry(0.068, 0.5, 4, 10),
-  torso: new THREE.CapsuleGeometry(0.2, 0.36, 6, 14),
-  hips: new THREE.CapsuleGeometry(0.17, 0.12, 4, 12),
-  hand: new THREE.SphereGeometry(0.07, 10, 8),
-  head: new THREE.SphereGeometry(0.15, 20, 16),
-  neck: new THREE.CylinderGeometry(0.06, 0.07, 0.12, 10),
-  eye: new THREE.SphereGeometry(0.022, 8, 6),
-  shoe: new THREE.BoxGeometry(0.13, 0.08, 0.26),
-  hairCap: new THREE.SphereGeometry(0.162, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+// Dimensions (mètres)
+const D = {
+  hipY: 0.92, // articulation des hanches
+  hipX: 0.09,
+  thigh: 0.44,
+  shin: 0.43,
+  shoulderY: 1.385,
+  shoulderX: 0.178,
+  upperArm: 0.29,
+  forearm: 0.26,
+  headY: 1.62,
 };
 
-function shadow(mesh) {
-  mesh.castShadow = true;
-  mesh.receiveShadow = false;
-  return mesh;
+/** Segment de membre effilé (cylindre + rotules arrondies), pendu vers le bas depuis son origine. */
+function taperGeo(rTop, rBottom, len) {
+  const pts = [];
+  const seg = 10;
+  // Profil de révolution : demi-sphère en haut, cône effilé, demi-sphère en bas
+  for (let i = 0; i <= seg; i++) {
+    const a = (Math.PI / 2) * (i / seg);
+    pts.push(new THREE.Vector2(Math.sin(a) * rTop, Math.cos(a) * rTop));
+  }
+  for (let i = 0; i <= seg; i++) {
+    const a = Math.PI / 2 + (Math.PI / 2) * (i / seg);
+    pts.push(new THREE.Vector2(Math.sin(a) * rBottom, -len + Math.cos(a) * rBottom));
+  }
+  return new THREE.LatheGeometry(pts, 16);
 }
 
-function limb(geo, material, x, y, len) {
-  const pivot = new THREE.Group();
-  pivot.position.set(x, y, 0);
-  const mesh = shadow(new THREE.Mesh(geo, material));
-  mesh.position.y = -len / 2;
-  pivot.add(mesh);
-  return pivot;
+// Torse : profil de révolution (bassin → taille → poitrine → épaules), aplati d'avant en arrière
+function torsoGeo() {
+  const prof = [
+    [0.0, 0.0],
+    [0.15, 0.02], // bassin
+    [0.165, 0.09],
+    [0.145, 0.2], // taille
+    [0.16, 0.3],
+    [0.185, 0.4], // poitrine
+    [0.19, 0.46],
+    [0.16, 0.52], // épaules
+    [0.075, 0.56], // base du cou
+    [0.0, 0.565],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(prof, 24);
+  g.scale(1, 1, 0.62);
+  return g;
+}
+
+function handGeo() {
+  // Paume + doigts réunis (moufle) + pouce
+  const palm = new THREE.SphereGeometry(1, 12, 10).scale(0.042, 0.06, 0.022).translate(0, -0.055, 0);
+  const fingers = new THREE.CapsuleGeometry(0.02, 0.05, 4, 8).scale(1.9, 1, 0.9).translate(0, -0.125, 0.002);
+  const thumb = new THREE.CapsuleGeometry(0.011, 0.035, 4, 6).rotateZ(0.5).translate(0.038, -0.07, 0.012);
+  return [palm, fingers, thumb];
+}
+
+// Géométries partagées par tous les personnages
+const G = {
+  torso: torsoGeo(),
+  thigh: taperGeo(0.072, 0.05, D.thigh),
+  shin: taperGeo(0.05, 0.036, D.shin),
+  upperArm: taperGeo(0.047, 0.037, D.upperArm),
+  forearm: taperGeo(0.036, 0.028, D.forearm),
+  hand: handGeo(),
+  neck: new THREE.CylinderGeometry(0.045, 0.055, 0.12, 12),
+  head: new THREE.SphereGeometry(0.1, 24, 18),
+  jaw: new THREE.SphereGeometry(0.085, 18, 12),
+  ear: new THREE.SphereGeometry(0.022, 10, 8).scale(0.5, 1.2, 1),
+  sclera: new THREE.SphereGeometry(0.016, 12, 10),
+  iris: new THREE.SphereGeometry(0.0095, 10, 8),
+  brow: new THREE.BoxGeometry(0.032, 0.006, 0.008),
+  nose: new THREE.ConeGeometry(0.014, 0.04, 8).rotateX(-Math.PI / 2 + 0.35),
+  lips: new THREE.CapsuleGeometry(0.006, 0.026, 3, 8).rotateZ(Math.PI / 2),
+  shoe: new THREE.BoxGeometry(0.095, 0.075, 0.25),
+  sole: new THREE.BoxGeometry(0.1, 0.02, 0.26),
+  hairCap: new THREE.SphereGeometry(0.106, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+};
+
+const SHARED_GEOS = new Set([...Object.values(G).flat()]);
+
+function addMesh(parent, geo, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+
+/** Membre à deux segments : articulation haute (épaule/hanche) → articulation basse (coude/genou). */
+function limb(upperGeo, lowerGeo, upperLen, upperMat, lowerMat) {
+  const root = new THREE.Group();
+  const upper = addMesh(root, upperGeo, upperMat);
+  const joint = new THREE.Group();
+  joint.position.y = -upperLen;
+  root.add(joint);
+  const lower = addMesh(joint, lowerGeo, lowerMat);
+  return { root, upper, joint, lower };
 }
 
 export class Character {
   constructor(skin) {
     this.group = new THREE.Group();
     this.phase = 0;
+    this.breath = Math.random() * 10;
     this.mats = {
       skin: std(skin.tone, 0.55),
       top: std(skin.topColor, 0.85),
       pants: std(skin.pants, 0.9),
-      hair: std(skin.hairColor, 0.65),
-      shoe: std('#18181b', 0.5),
-      white: std('#f8fafc', 0.7),
-      eye: std('#0b0b0b', 0.3),
+      hair: std(skin.hairColor, 0.6),
+      shoe: std('#1c1917', 0.45),
+      sole: std('#e7e5e4', 0.8),
+      white: std('#f8fafc', 0.6),
+      eye: std('#2b1a0e', 0.2),
+      lips: std('#7a3b2e', 0.6),
     };
     const m = this.mats;
-    const body = new THREE.Group();
+    const body = new THREE.Group(); // tout ce qui bouge avec le bassin
     this.body = body;
     this.group.add(body);
 
-    this.legL = limb(G.leg, m.pants, -0.11, 0.92, 0.8);
-    this.legR = limb(G.leg, m.pants, 0.11, 0.92, 0.8);
-    for (const leg of [this.legL, this.legR]) {
-      const shoe = shadow(new THREE.Mesh(G.shoe, m.shoe));
-      shoe.position.set(0, -0.86, 0.05);
-      leg.add(shoe);
-      body.add(leg);
+    // --- Torse
+    this.torso = addMesh(body, G.torso, m.top, 0, D.hipY - 0.04, 0);
+    // Ceinture / haut du pantalon
+    this.belt = addMesh(body, new THREE.CylinderGeometry(0.152, 0.158, 0.1, 22).scale(1, 1, 0.64), m.pants, 0, D.hipY + 0.01, 0);
+
+    // --- Jambes
+    this.legs = [-1, 1].map((sx) => {
+      const L = limb(G.thigh, G.shin, D.thigh, m.pants, m.pants);
+      L.root.position.set(sx * D.hipX, D.hipY, 0);
+      const foot = new THREE.Group();
+      foot.position.y = -D.shin;
+      L.joint.add(foot);
+      addMesh(foot, G.shoe, m.shoe, 0, -0.012, 0.06);
+      addMesh(foot, G.sole, m.sole, 0, -0.048, 0.06);
+      L.foot = foot;
+      body.add(L.root);
+      return L;
+    });
+
+    // --- Bras
+    this.arms = [-1, 1].map((sx) => {
+      const A = limb(G.upperArm, G.forearm, D.upperArm, m.top, m.skin);
+      A.root.position.set(sx * D.shoulderX, D.shoulderY, 0);
+      A.root.rotation.z = sx * 0.09; // bras légèrement écartés du corps
+      const hand = new THREE.Group();
+      hand.position.y = -D.forearm;
+      A.joint.add(hand);
+      for (const g of G.hand) addMesh(hand, g, m.skin);
+      hand.rotation.y = sx * 0.3;
+      A.hand = hand;
+      body.add(A.root);
+      return A;
+    });
+
+    // --- Cou et tête
+    addMesh(body, G.neck, m.skin, 0, D.shoulderY + 0.07, 0);
+    const head = new THREE.Group();
+    head.position.y = D.headY;
+    this.head = head;
+    body.add(head);
+    const skull = addMesh(head, G.head, m.skin);
+    skull.scale.set(0.92, 1.12, 1);
+    // Menton (à l'intérieur du crâne, il n'en dépasse que vers le bas et l'avant)
+    const chin = addMesh(head, G.jaw, m.skin, 0, -0.062, 0.03);
+    chin.scale.set(0.55, 0.55, 0.62);
+    for (const sx of [-1, 1]) {
+      addMesh(head, G.ear, m.skin, sx * 0.092, 0.0, -0.005);
+      addMesh(head, G.sclera, m.white, sx * 0.034, 0.018, 0.084);
+      addMesh(head, G.iris, m.eye, sx * 0.034, 0.018, 0.096);
+      const brow = addMesh(head, G.brow, m.hair, sx * 0.035, 0.044, 0.092);
+      brow.rotation.z = sx * -0.12;
     }
-    const hips = shadow(new THREE.Mesh(G.hips, m.pants));
-    hips.rotation.z = Math.PI / 2;
-    hips.position.y = 0.95;
-    hips.scale.set(1, 1.05, 0.8);
-    body.add(hips);
-
-    const torso = shadow(new THREE.Mesh(G.torso, m.top));
-    torso.position.y = 1.28;
-    torso.scale.set(1.18, 1, 0.78);
-    body.add(torso);
-
-    this.armL = limb(G.arm, m.top, -0.3, 1.5, 0.6);
-    this.armR = limb(G.arm, m.top, 0.3, 1.5, 0.6);
-    for (const arm of [this.armL, this.armR]) {
-      const hand = shadow(new THREE.Mesh(G.hand, m.skin));
-      hand.position.y = -0.64;
-      arm.add(hand);
-      arm.rotation.z = arm === this.armL ? -0.08 : 0.08;
-      body.add(arm);
-    }
-
-    const neck = new THREE.Mesh(G.neck, m.skin);
-    neck.position.y = 1.6;
-    body.add(neck);
-
-    this.head = new THREE.Group();
-    this.head.position.y = 1.76;
-    const head = shadow(new THREE.Mesh(G.head, m.skin));
-    head.scale.set(0.95, 1.08, 1);
-    this.head.add(head);
-    for (const x of [-0.055, 0.055]) {
-      const eye = new THREE.Mesh(G.eye, m.eye);
-      eye.position.set(x, 0.02, 0.135);
-      this.head.add(eye);
-    }
-    body.add(this.head);
+    addMesh(head, G.nose, m.skin, 0, -0.005, 0.1);
+    addMesh(head, G.lips, m.lips, 0, -0.055, 0.086);
 
     this.hairSlot = new THREE.Group();
     this.hatSlot = new THREE.Group();
     this.topSlot = new THREE.Group();
-    this.head.add(this.hairSlot, this.hatSlot);
+    head.add(this.hairSlot, this.hatSlot);
     body.add(this.topSlot);
 
     this.setSkin(skin);
+    this.pose(0, 0, false, 0);
   }
 
   setSkin(skin) {
@@ -111,6 +198,9 @@ export class Character {
     m.pants.color.set(skin.pants);
     m.hair.color.set(skin.hairColor);
     this.skin = { ...skin };
+    // Manches longues pour le sweat, la veste, le costume et le boubou ; courtes pour le t-shirt
+    const longSleeves = ['hoodie', 'jacket', 'suit', 'boubou'].includes(skin.top);
+    for (const a of this.arms) a.lower.material = longSleeves ? m.top : m.skin;
     this.rebuild(this.hairSlot, buildHair(skin.hair, m));
     this.rebuild(this.hatSlot, buildHat(skin.hat));
     this.rebuild(this.topSlot, buildTop(skin.top, m));
@@ -120,10 +210,9 @@ export class Character {
     for (const c of [...slot.children]) {
       slot.remove(c);
       c.traverse((o) => {
-        if (o.isMesh) {
-          o.geometry.dispose();
-          if (!Object.values(this.mats).includes(o.material)) o.material.dispose();
-        }
+        if (!o.isMesh) return;
+        if (!SHARED_GEOS.has(o.geometry)) o.geometry.dispose();
+        if (!Object.values(this.mats).includes(o.material)) o.material.dispose();
       });
     }
     for (const c of children) {
@@ -132,14 +221,51 @@ export class Character {
     }
   }
 
+  /** Applique une pose de marche : t = phase, amp = amplitude, run = 0..1 */
+  pose(t, amp, airborne, run) {
+    const s = Math.sin(t);
+    const [L, R] = this.legs;
+    const [AL, AR] = this.arms;
+    if (airborne) {
+      L.root.rotation.x = -0.55;
+      L.joint.rotation.x = 0.9;
+      R.root.rotation.x = 0.25;
+      R.joint.rotation.x = 0.5;
+    } else {
+      // Cuisses en opposition ; le genou plie quand la jambe revient vers l'avant
+      L.root.rotation.x = -s * amp;
+      R.root.rotation.x = s * amp;
+      L.joint.rotation.x = Math.max(0, Math.cos(t)) * amp * 1.4 + 0.03;
+      R.joint.rotation.x = Math.max(0, -Math.cos(t)) * amp * 1.4 + 0.03;
+    }
+    // Pieds parallèles au sol
+    L.foot.rotation.x = -(L.root.rotation.x + L.joint.rotation.x) * 0.6;
+    R.foot.rotation.x = -(R.root.rotation.x + R.joint.rotation.x) * 0.6;
+    // Bras opposés aux jambes, coudes un peu pliés (davantage en courant)
+    AL.root.rotation.x = s * amp * 0.85;
+    AR.root.rotation.x = -s * amp * 0.85;
+    AL.joint.rotation.x = -(0.15 + run * 1.1 + Math.max(0, -s) * amp * 0.5);
+    AR.joint.rotation.x = -(0.15 + run * 1.1 + Math.max(0, s) * amp * 0.5);
+    // Torse : léger balancement et inclinaison vers l'avant en courant
+    this.body.rotation.y = s * amp * 0.12;
+    this.body.rotation.x = run * 0.12;
+  }
+
   /** Pose assise (conduite d'une moto). */
   sit(on) {
     this.sitting = on;
-    this.legL.rotation.set(on ? -1.35 : 0, 0, on ? 0.18 : 0);
-    this.legR.rotation.set(on ? -1.35 : 0, 0, on ? -0.18 : 0);
-    this.armL.rotation.set(on ? -1.0 : 0, 0, on ? 0.15 : -0.08);
-    this.armR.rotation.set(on ? -1.0 : 0, 0, on ? -0.15 : 0.08);
+    if (!on) return this.pose(0, 0, false, 0);
+    for (const L of this.legs) {
+      L.root.rotation.x = -1.4;
+      L.joint.rotation.x = 1.5;
+      L.foot.rotation.x = -0.1;
+    }
+    for (const A of this.arms) {
+      A.root.rotation.x = -0.95;
+      A.joint.rotation.x = -0.45;
+    }
     this.body.position.y = 0;
+    this.body.rotation.set(0, 0, 0);
   }
 
   /**
@@ -148,32 +274,44 @@ export class Character {
    * @param {boolean} airborne en l'air ?
    */
   animate(dt, speed, airborne = false) {
+    if (this.sitting) return;
     const moving = speed > 0.3;
-    this.phase += dt * (moving ? 2.2 + speed * 0.9 : 1.5);
-    const amp = airborne ? 0.5 : Math.min(0.75, speed * 0.11);
-    const s = Math.sin(this.phase);
-    this.legL.rotation.x = airborne ? -0.5 : s * amp;
-    this.legR.rotation.x = airborne ? 0.3 : -s * amp;
-    this.armL.rotation.x = -s * amp * 0.9;
-    this.armR.rotation.x = s * amp * 0.9;
-    // Respiration / rebond de marche
-    this.body.position.y = moving && !airborne ? Math.abs(Math.cos(this.phase)) * 0.05 : Math.sin(this.phase) * 0.008;
+    const run = THREE.MathUtils.clamp((speed - 4.5) / 3.5, 0, 1);
+    // Cadence : ~1,8 pas/s en marchant, ~2,8 en courant
+    this.phase += dt * (moving ? 5.5 + speed * 0.75 : 0);
+    const amp = airborne ? 0.6 : Math.min(0.85, speed * 0.13);
+    this.pose(this.phase, moving ? amp : 0, airborne, run);
+    // Rebond du bassin à chaque pas ; respiration au repos
+    this.breath += dt;
+    if (moving && !airborne) this.body.position.y = Math.abs(Math.sin(this.phase)) * 0.035 * (1 + run) - 0.01;
+    else {
+      this.body.position.y = 0;
+      const b = Math.sin(this.breath * 1.6);
+      this.torso.scale.set(1 + b * 0.012, 1, 1 + b * 0.02);
+      this.arms[0].root.rotation.z = -0.09 - b * 0.015;
+      this.arms[1].root.rotation.z = 0.09 + b * 0.015;
+    }
+    this.head.rotation.x = -this.body.rotation.x * 0.6;
   }
 
   dispose() {
     this.group.traverse((o) => {
-      if (o.isMesh && !Object.values(G).includes(o.geometry)) o.geometry.dispose();
+      if (!o.isMesh) return;
+      if (!SHARED_GEOS.has(o.geometry)) o.geometry.dispose();
+      if (!Object.values(this.mats).includes(o.material)) o.material.dispose?.();
     });
     Object.values(this.mats).forEach((mat) => mat.dispose());
   }
 }
 
+// --- Coiffures (repère de la tête : rayon ≈ 0,1 m) ------------------------------------------
 function buildHair(style, m) {
   const out = [];
-  const cap = () => {
-    const c = new THREE.Mesh(G.hairCap.clone(), m.hair);
-    c.position.y = 0.012;
-    c.scale.set(1, 1.08, 1.04);
+  const cap = (sy = 1.12) => {
+    const c = new THREE.Mesh(G.hairCap, m.hair);
+    c.position.set(0, 0.01, -0.012);
+    c.scale.set(0.96, sy, 1.02);
+    c.rotation.x = -0.42; // ligne des cheveux au-dessus du front, plus basse à l'arrière
     return c;
   };
   switch (style) {
@@ -182,31 +320,32 @@ function buildHair(style, m) {
       break;
     case 'long': {
       out.push(cap());
-      const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.28, 4, 10), m.hair);
-      back.position.set(0, -0.14, -0.08);
-      back.scale.set(1.15, 1, 0.6);
+      const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.2, 4, 12), m.hair);
+      back.position.set(0, -0.1, -0.065);
+      back.scale.set(1.15, 1, 0.55);
       out.push(back);
       break;
     }
     case 'afro': {
-      const a = new THREE.Mesh(new THREE.IcosahedronGeometry(0.235, 2), m.hair);
-      a.position.set(0, 0.07, -0.03);
+      const a = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 3), m.hair);
+      a.position.set(0, 0.065, -0.05); // en arrière du visage
+      a.scale.set(1.02, 0.92, 0.85);
       out.push(a);
       break;
     }
     case 'braids': {
-      out.push(cap());
-      for (let i = 0; i < 7; i++) {
-        const ang = Math.PI * (0.65 + (i / 6) * 0.7);
-        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.42, 6), m.hair);
-        b.position.set(Math.cos(ang) * 0.13, -0.17, Math.sin(ang) * 0.13 - 0.02);
+      out.push(cap(1.08));
+      for (let i = 0; i < 9; i++) {
+        const ang = Math.PI * (0.62 + (i / 8) * 0.76);
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.009, 0.3, 6), m.hair);
+        b.position.set(Math.cos(ang) * 0.088, -0.11, Math.sin(ang) * 0.088 - 0.03);
         out.push(b);
       }
       break;
     }
     case 'mohawk': {
-      const h = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.12, 0.3), m.hair);
-      h.position.set(0, 0.17, -0.02);
+      const h = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.07, 0.19), m.hair);
+      h.position.set(0, 0.12, -0.03);
       out.push(h);
       break;
     }
@@ -216,8 +355,12 @@ function buildHair(style, m) {
   return out;
 }
 
+// --- Chapeaux (construits pour une tête de rayon 0,15 puis réduits) ------------------------------
 function buildHat(style) {
   const out = [];
+  const g = new THREE.Group();
+  g.scale.setScalar(0.69);
+  g.position.y = 0.005;
   switch (style) {
     case 'cap': {
       const mat = std('#ef4444', 0.7);
@@ -225,7 +368,7 @@ function buildHat(style) {
       top.position.y = 0.04;
       const brim = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.015, 0.16), mat);
       brim.position.set(0, 0.05, 0.19);
-      out.push(top, brim);
+      g.add(top, brim);
       break;
     }
     case 'beanie': {
@@ -236,7 +379,7 @@ function buildHat(style) {
       const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.025, 8, 24), mat);
       rim.rotation.x = Math.PI / 2;
       rim.position.y = 0.04;
-      out.push(top, rim);
+      g.add(top, rim);
       break;
     }
     case 'cowboy': {
@@ -247,60 +390,84 @@ function buildHat(style) {
       crown.position.y = 0.18;
       const band = new THREE.Mesh(new THREE.CylinderGeometry(0.162, 0.162, 0.035, 20), std('#1c1917'));
       band.position.y = 0.115;
-      out.push(brim, crown, band);
+      g.add(brim, crown, band);
       break;
     }
     case 'crown': {
       const gold = std('#facc15', 0.25, { metalness: 1 });
       const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 20, 1, true), gold);
       ring.position.y = 0.16;
-      out.push(ring);
+      g.add(ring);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
         const spike = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.08, 6), gold);
         spike.position.set(Math.cos(a) * 0.15, 0.24, Math.sin(a) * 0.15);
-        out.push(spike);
+        g.add(spike);
       }
       break;
     }
     default:
-      break;
+      return out;
   }
+  out.push(g);
   return out;
 }
 
+// --- Vêtements : détails par-dessus le torse --------------------------------------------------
 function buildTop(style, m) {
   const out = [];
+  const y0 = D.hipY - 0.04; // base du torse
   switch (style) {
+    case 'tshirt': {
+      // Encolure et ourlet des manches
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.012, 6, 18), m.top);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = y0 + 0.545;
+      out.push(collar);
+      break;
+    }
     case 'hoodie': {
-      const hood = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.06, 8, 18, Math.PI * 1.3), m.top);
-      hood.position.set(0, 1.6, -0.06);
-      hood.rotation.set(Math.PI / 2 - 0.3, 0, Math.PI * 0.85);
-      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.1, 0.03), m.top);
-      pocket.position.set(0, 1.12, 0.165);
+      const hood = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.045, 8, 18, Math.PI * 1.25), m.top);
+      hood.position.set(0, y0 + 0.57, -0.055);
+      hood.rotation.set(Math.PI / 2 - 0.35, 0, Math.PI * 0.875);
+      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.02), m.top);
+      pocket.position.set(0, y0 + 0.2, 0.1);
       out.push(hood, pocket);
+      for (const sx of [-1, 1]) {
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.12, 5), std('#f8fafc'));
+        cord.position.set(sx * 0.025, y0 + 0.45, 0.113);
+        out.push(cord);
+      }
       break;
     }
     case 'jacket':
     case 'suit': {
-      const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.02), m.white);
-      shirt.position.set(0, 1.33, 0.163);
+      // Chemise visible dans l'ouverture + revers
+      const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.01), m.white);
+      shirt.position.set(0, y0 + 0.4, 0.117);
       out.push(shirt);
+      for (const sx of [-1, 1]) {
+        const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.2, 0.012), m.top);
+        lapel.position.set(sx * 0.05, y0 + 0.43, 0.118);
+        lapel.rotation.z = sx * 0.25;
+        out.push(lapel);
+      }
       if (style === 'suit') {
-        const tie = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.32, 0.02), std('#991b1b', 0.6));
-        tie.position.set(0, 1.32, 0.175);
+        const tie = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.22, 0.012), std('#991b1b', 0.6));
+        tie.position.set(0, y0 + 0.4, 0.124);
         out.push(tie);
       }
       break;
     }
     case 'boubou': {
-      const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.42, 1.05, 18, 1, true), m.top);
-      robe.position.y = 1.0;
-      robe.material = m.top;
-      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.018, 6, 20), std('#eab308', 0.3, { metalness: 0.8 }));
-      trim.position.set(0, 1.5, 0.13);
-      trim.rotation.x = -0.3;
-      out.push(robe, trim);
+      const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.27, 0.95, 24, 1, true).scale(1, 1, 0.72), m.top);
+      robe.position.y = y0 + 0.02;
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.012, 6, 20), std('#eab308', 0.3, { metalness: 0.8 }));
+      trim.position.set(0, y0 + 0.52, 0.06);
+      trim.rotation.x = -0.6;
+      const emb = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.01), std('#eab308', 0.3, { metalness: 0.8 }));
+      emb.position.set(0, y0 + 0.36, 0.118);
+      out.push(robe, trim, emb);
       break;
     }
     default:
