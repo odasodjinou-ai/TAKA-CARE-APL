@@ -436,7 +436,7 @@ class Remote {
     this.info = info;
     this.character.setSkin(info.skin);
     const job = info.job === 'toll' ? '🎫' : info.job ? JOBS[info.job]?.icon ?? '' : '';
-    const lines = [h('div', {}, info.premium ? h('span', { class: 'premium' }, '⭐ ') : null, h('b', {}, info.name), job ? h('span', { class: 'job' }, ` ${job}`) : null)];
+    const lines = [h('div', {}, info.premium ? h('span', { class: 'premium' }, '⭐ ') : null, info.vip ? h('span', { class: 'premium' }, '👑 ') : null, h('b', {}, info.name), job ? h('span', { class: 'job' }, ` ${job}`) : null)];
     if (info.family) lines.push(h('div', { class: 'fam' }, `« ${info.family} »`));
     this.tagEl.replaceChildren(...lines);
     if (this.car) this.setCar(this.veh, true);
@@ -742,7 +742,7 @@ function updateHud() {
   if (!p) return;
   $('#hud-name').textContent = `${p.name}${p.family ? ` · « ${p.family.name} »` : ''}`;
   $('#hud-money').textContent = formatMoney(p.money);
-  $('#hud-vida').textContent = `💎 ${formatVida(p.vida ?? 0)}${p.premium?.active ? ' · ⭐ Premium' : ''}`;
+  $('#hud-vida').textContent = `💎 ${formatVida(p.vida ?? 0)}${p.premium?.active ? ' · ⭐ Premium' : ''}${p.vip?.active ? ' · 👑 VIP' : ''}`;
   const c = COUNTRY_BY_CODE.get(game.country ?? p.country);
   $('#hud-country').textContent = c ? `${c.flag} ${c.name}${game.room ? ` · ${game.room.name}` : ''}` : '';
   $('#hud-clock').textContent = `🕒 ${World.clockString()}`;

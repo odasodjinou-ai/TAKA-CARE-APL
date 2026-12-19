@@ -15,6 +15,9 @@ import {
   formatPrice,
   isPremium,
   premiumPrice,
+  isVip,
+  priceFor,
+  VIP,
   PREMIUM,
   EXCHANGE,
 } from '../shared/catalog.js';
@@ -222,6 +225,7 @@ export class Game {
       vida: p.vida,
       vidaLog: p.vidaLog.slice(0, 20),
       premium: { active: isPremium(p, this.now()), until: p.premium.until, nextPrice: premiumPrice(p) },
+      vip: { active: isVip(p, this.now()), until: p.vip.until },
       home: p.home,
       country: p.country,
       skin: p.skin,
@@ -251,6 +255,7 @@ export class Game {
       skin: c.profile.skin,
       family: this.familyName(c.profile),
       premium: isPremium(c.profile, this.now()),
+      vip: isVip(c.profile, this.now()),
       job: c.tollShift ? 'toll' : c.mission?.job ?? null,
       x: c.pos.x,
       y: c.pos.y,
@@ -676,18 +681,19 @@ const HANDLERS = {
     if (!this.nearPlace(client, place)) return this.error(client, `Va au ${PLACES[place].label.toLowerCase()} pour acheter.`);
     if (p.owned.includes(item)) return this.error(client, 'Tu possèdes déjà cet objet.');
     if (it.premiumOnly && !isPremium(p, this.now())) return this.error(client, 'Réservé aux membres Premium ⭐.');
+    const price = priceFor(it, isVip(p, this.now()));
     if (it.currency === 'vida') {
-      if (p.vida < it.price) return this.error(client, 'Pas assez de Vida. Recharge dans 💎 Vida.');
-      p.vida -= it.price;
-      this.store.logVida(p, -it.price, `Achat : ${it.name}`);
+      if (p.vida < price) return this.error(client, 'Pas assez de Vida. Recharge dans 💎 Vida.');
+      p.vida -= price;
+      this.store.logVida(p, -price, `Achat : ${it.name}`);
     } else {
-      if (p.money < it.price) return this.error(client, 'Pas assez de Cauris.');
-      p.money -= it.price;
+      if (p.money < price) return this.error(client, 'Pas assez de Cauris.');
+      p.money -= price;
     }
     p.owned.push(item);
     this.store.save();
     this.sendProfile(client);
-    this.toast(client, `Acheté : ${it.name} (−${formatPrice(it.price, it.currency)})`, 'success');
+    this.toast(client, `Acheté : ${it.name} (−${formatPrice(price, it.currency)}${price < it.price ? ' · prix VIP 👑' : ''})`, 'success');
   },
 
   jobStart(client, { job }) {
@@ -782,6 +788,19 @@ const HANDLERS = {
     this.sendProfile(client);
     this.broadcastZone(client, 'pinfo', { p: this.publicInfo(client) });
     this.toast(client, `⭐ Premium actif jusqu'au ${new Date(p.premium.until).toLocaleDateString('fr-FR')} !`, 'success');
+  },
+
+  vipBuy(client) {
+    const p = client.profile;
+    if (p.vida < VIP.price) return this.error(client, `Le pass VIP coûte ${formatVida(VIP.price)}. Recharge tes Vida.`);
+    const now = this.now();
+    p.vida -= VIP.price;
+    p.vip.until = Math.max(now, p.vip.until) + VIP.days * 86_400_000;
+    this.store.logVida(p, -VIP.price, `Pass VIP 👑 ${VIP.days} jours`);
+    this.store.save();
+    this.sendProfile(client);
+    this.broadcastZone(client, 'pinfo', { p: this.publicInfo(client) });
+    this.toast(client, `👑 Pass VIP actif jusqu'au ${new Date(p.vip.until).toLocaleDateString('fr-FR')} : −${VIP.carDiscount * 100} % sur les véhicules en Cauris !`, 'success');
   },
 
   exchange(client, { id }) {

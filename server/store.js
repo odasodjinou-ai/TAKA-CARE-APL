@@ -57,6 +57,7 @@ export class Store {
       vida: 0, // Vida (monnaie de l'application, achetée en argent réel)
       vidaLog: [],
       premium: { until: 0, firstDone: false },
+      vip: { until: 0 },
       home,
       country: home,
       skin: { ...DEFAULT_SKIN },
@@ -237,6 +238,7 @@ function migratePlayer(p) {
   p.vida ??= 0;
   p.vidaLog ??= [];
   p.premium ??= { until: 0, firstDone: false };
+  p.vip ??= { until: 0 };
   p.owned = [...new Set(p.owned.map((id) => (id.startsWith('car:') && LEGACY_CARS[id.slice(4)] ? `car:${LEGACY_CARS[id.slice(4)]}` : id)).filter((id) => ITEMS[id]))];
   for (const id of DEFAULT_OWNED) if (!p.owned.includes(id)) p.owned.push(id);
   if (LEGACY_CARS[p.skin.car]) p.skin.car = LEGACY_CARS[p.skin.car];

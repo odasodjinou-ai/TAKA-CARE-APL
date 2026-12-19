@@ -32,6 +32,8 @@ const BODIES = {
   wagon: { L: 4.8, W: 1.84, g: 0.17, belt: 1.0, roof: 1.5, nose: 0.66, ws: 0.95, rf: 0.1, rb: -2.05, rw: -2.25, wr: 0.33, wb: 2.85, trunk: false },
   suv: { L: 4.75, W: 1.95, g: 0.26, belt: 1.18, roof: 1.8, nose: 0.9, ws: 1.05, rf: 0.35, rb: -1.95, rw: -2.2, wr: 0.4, wb: 2.85, trunk: false, rails: true },
   pickup: { L: 5.35, W: 1.95, g: 0.28, belt: 1.15, roof: 1.85, nose: 0.95, ws: 1.15, rf: 0.55, rb: -0.55, rw: -0.62, wr: 0.41, wb: 3.2, bed: true },
+  offroad: { L: 4.3, W: 1.92, g: 0.34, belt: 1.22, roof: 1.98, nose: 1.02, ws: 0.95, rf: 0.78, rb: -1.85, rw: -2.0, wr: 0.43, wb: 2.5, trunk: false, spare: true, flares: true },
+  minivan: { L: 5.0, W: 1.95, g: 0.18, belt: 1.05, roof: 1.86, nose: 0.82, ws: 1.4, rf: 0.55, rb: -2.25, rw: -2.4, wr: 0.36, wb: 3.0, trunk: false, many: true, rails: true },
   coupe: { L: 4.55, W: 1.9, g: 0.13, belt: 0.82, roof: 1.28, nose: 0.55, ws: 0.55, rf: -0.25, rb: -1.0, rw: -1.95, wr: 0.34, wb: 2.65, trunk: true, twoDoor: true },
   super: { L: 4.6, W: 2.02, g: 0.1, belt: 0.8, roof: 1.15, nose: 0.42, ws: 0.95, rf: 0.05, rb: -0.75, rw: -1.85, wr: 0.33, wb: 2.7, trunk: true, twoDoor: true, intakes: true },
   van: { L: 5.0, W: 1.95, g: 0.2, belt: 1.12, roof: 2.15, nose: 0.95, ws: 1.95, rf: 1.55, rb: -2.45, rw: -2.5, wr: 0.36, wb: 3.1, trunk: false, many: true },
@@ -268,6 +270,14 @@ function buildCar(spec, v, paint) {
   if (v.body === 'super') {
     put(M.plastic, box(W * 0.86, 0.04, 0.32, 0, belt + 0.34, -L / 2 + 0.25)); // aileron
     for (const sx of [-0.6, 0.6]) put(M.plastic, box(0.05, 0.32, 0.14, sx, belt + 0.18, -L / 2 + 0.25));
+  }
+
+  if (B.spare) {
+    // Roue de secours sur le hayon + élargisseurs d'ailes noirs (style baroudeur)
+    put(M.tire, WHEEL.tire.clone().scale(0.26, wr * 0.95, wr * 0.95).rotateY(Math.PI / 2).translate(0, belt - 0.05, -L / 2 - 0.16));
+    put(M.rim, WHEEL.rim.clone().scale(0.2, wr * 0.95, wr * 0.95).rotateY(Math.PI / 2).translate(0, belt - 0.05, -L / 2 - 0.16));
+    for (const z of [zf, zr]) for (const sx of [-1, 1]) put(M.plastic, box(0.12, 0.1, ra * 2 + 0.15, sx * (W / 2 + 0.03), wr + ra * 0.62, z));
+    put(M.plastic, box(W * 1.02, 0.22, 0.16, 0, g + 0.2, L / 2 + 0.02)); // pare-buffle
   }
 
   // Fusion par matériau

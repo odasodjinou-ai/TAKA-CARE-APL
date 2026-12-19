@@ -61,6 +61,25 @@ export function premiumPrice(profile) {
   return profile?.premium?.firstDone ? PREMIUM.renewPrice : PREMIUM.firstPrice;
 }
 
+// --- Pass VIP --------------------------------------------------------------------------
+// Acheté en Vida (donc en argent réel). Réduit le prix de tous les véhicules payés en Cauris.
+export const VIP = Object.freeze({
+  days: 30,
+  price: 150, // 150 Ʋ = 1 500 FCFA
+  carDiscount: 0.25, // −25 % sur les véhicules en Cauris
+  title: 'VIP',
+});
+
+export function isVip(profile, now = Date.now()) {
+  return !!profile?.vip?.until && profile.vip.until > now;
+}
+
+/** Prix réellement payé pour un objet (le pass VIP réduit les véhicules en Cauris). */
+export function priceFor(it, vip = false) {
+  if (vip && it.slot === 'car' && it.currency === 'cauris' && it.price > 0) return Math.round(it.price * (1 - VIP.carDiscount));
+  return it.price;
+}
+
 // --- Change Vida -> Cauris ---------------------------------------------------------------
 export const EXCHANGE = Object.freeze([
   { id: 'ex-20', vida: 20, cauris: 1000 },
