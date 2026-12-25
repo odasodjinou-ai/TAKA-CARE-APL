@@ -36,6 +36,8 @@ Variables : `PORT` (défaut 3000), `DATA_FILE` (défaut `data/db.json`).
 | Premium ⭐ | 3 mois : 1 000 FCFA (100 Ʋ) la 1re fois, 1 600 FCFA (160 Ʋ) ensuite ; badge doré, +50 % de salaire, −30 % sur les vols, véhicules exclusifs |
 | Pass VIP 👑 | 30 jours : 1 500 FCFA (150 Ʋ) ; −25 % sur tous les véhicules payés en Cauris, badge 👑 |
 | Passants | Des habitants aux tenues variées marchent sur les trottoirs |
+| Police | Agents en gilet haute visibilité qui règlent la circulation aux carrefours ou patrouillent à pied, voitures de patrouille avec gyrophares rouge/bleu |
+| Nuit | Lampadaires qui éclairent vraiment la rue autour du joueur, halos lumineux, fenêtres des immeubles largement allumées, nuit plus lisible |
 | Familles | Création, invitations, chat familial, virements entre membres, transmission du rôle de chef |
 | Serveurs | 5 salons indépendants (40 joueurs max), chat, joueurs visibles seulement dans le même pays |
 

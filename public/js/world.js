@@ -13,6 +13,7 @@ import { INTERSECTIONS, STOP_OFFSET, lightState, HIGHWAY, RIVER, BRIDGE, TOLL, A
 import { interiorLayout, ORIGIN } from '/shared/interiors.js';
 import { Character } from './character.js';
 import { buildLandmark, animateLandmark } from './landmarks.js';
+import { createOfficer, directTraffic, addPoliceLivery, flashPolice } from './police.js';
 
 const DAY_SECONDS = 24 * 60; // une journée = 24 minutes réelles
 
@@ -114,7 +115,7 @@ function facadeTextures(seed, style) {
           const x = 8 + c * 30;
           const y = 8 + r * 30;
           if (lit) {
-            if (rand() < 0.45) {
+            if (rand() < 0.68) {
               ctx.fillStyle = rand() < 0.8 ? '#ffd38a' : '#bfe3ff';
               ctx.fillRect(x, y, style === 'glass' ? 26 : 18, 20);
             }
@@ -265,6 +266,17 @@ export class World {
     this.interiorLight2 = new THREE.PointLight('#ffe8c4', 0, 18, 1.6);
     this.interiorLight2.position.set(ORIGIN.x + 3, 2.7, ORIGIN.z);
     scene.add(this.interiorLight, this.interiorLight2);
+
+    // Vrais éclairages de rue : un petit groupe de lumières déplacé sur les lampadaires
+    // les plus proches du joueur (nombre fixe → pas de recompilation des shaders).
+    this.streetLights = [];
+    for (let i = 0; i < 8; i++) {
+      const l = new THREE.PointLight('#ffcf8a', 0, 34, 1.2);
+      scene.add(l);
+      this.streetLights.push(l);
+    }
+    this.lampBulbs = [];
+    this.streetLightTimer = 0;
 
     // Marqueurs d'interaction & de mission
     this.markerGeo = new THREE.TorusGeometry(2.2, 0.12, 8, 40).rotateX(Math.PI / 2);
@@ -552,7 +564,7 @@ export class World {
       return t;
     })();
     this.glowMat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-    const glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2).translate(0, 0.12, 1.4), this.glowMat, lampPositions.length);
+    const glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(0, 0.12, 1.4), this.glowMat, lampPositions.length);
     const dummy = new THREE.Object3D();
     lampPositions.forEach(([x, z, ry], i) => {
       dummy.position.set(x, 0, z);
@@ -566,6 +578,24 @@ export class World {
     add(poles);
     add(bulbs);
     add(glows);
+    // Position monde de chaque ampoule (pour les vraies lumières et les halos)
+    this.lampBulbs = lampPositions.map(([x, z, ry]) => new THREE.Vector3(x + Math.sin(ry) * 1.2, 5.7, z + Math.cos(ry) * 1.2));
+    const haloTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255,240,200,1)');
+      g.addColorStop(0.25, 'rgba(255,210,140,0.55)');
+      g.addColorStop(1, 'rgba(255,200,120,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    })();
+    this.haloMat = new THREE.PointsMaterial({ map: haloTex, size: 3.2, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(this.lampBulbs), this.haloMat));
     this.buildTrafficLights(add);
     this.buildHighway(add, strip, roadMat);
     this.lampMat = bulbMat;
@@ -606,10 +636,17 @@ export class World {
       const dir = r2() < 0.5 ? 1 : -1;
       this.traffic.push({ car, line, alongX, dir, t: -190 + r2() * 380, speed: 9 + r2() * 6 });
     }
+    // Patrouilles de police (gyrophares allumés)
+    for (let i = 0; i < 3; i++) {
+      const car = addPoliceLivery(createCar(i === 2 ? 'savane-brousse' : 'liberty-monarch', '#f8fafc'));
+      this.trafficGroup.add(car);
+      this.traffic.push({ car, line: ROAD_LINES[(i * 2 + 1) % ROAD_LINES.length], alongX: i % 2 === 0, dir: i === 1 ? -1 : 1, t: -150 + i * 110, speed: 10, police: true });
+    }
 
     // Monuments iconiques du pays (façade tournée vers le centre-ville)
     this.landmarks = layout.landmarks.map((lm) => add(buildLandmark(lm, country, lm.z < 0 ? 0 : Math.PI)));
     this.buildPedestrians(mulberry32(layout.seed ^ 0x9e37));
+    this.buildPolice(mulberry32(layout.seed ^ 0x7011));
     this.updateEnvironment(true);
   }
 
@@ -641,6 +678,46 @@ export class World {
       const side = r() < 0.5 ? -1 : 1;
       const from = pick(starts) + 9;
       this.pedestrians.push({ char, alongX: r() < 0.5, off: pick(ROAD_LINES) + side * 6.4, from, to: from + 42, t: from + r() * 42, dir: r() < 0.5 ? 1 : -1, speed: 1.1 + r() * 0.5, pause: 0 });
+    }
+  }
+
+  /** Place les vraies lumières de rue sur les lampadaires les plus proches (la nuit seulement). */
+  updateStreetLights(dt, focus) {
+    const night = this.nightLevel ?? 0;
+    const on = night > 0.35 && this.lampBulbs.length;
+    this.streetLightTimer -= dt;
+    if (on && this.streetLightTimer <= 0) {
+      this.streetLightTimer = 0.4;
+      const near = this.lampBulbs
+        .map((b) => [b, (b.x - focus.x) ** 2 + (b.z - focus.z) ** 2])
+        .sort((a, b) => a[1] - b[1])
+        .slice(0, this.streetLights.length);
+      near.forEach(([b], i) => this.streetLights[i].position.copy(b));
+    }
+    for (const l of this.streetLights) l.intensity = on ? night * 80 : 0;
+  }
+
+  /** Agents de police : certains règlent la circulation aux carrefours, d'autres patrouillent à pied. */
+  buildPolice(r) {
+    const crossings = INTERSECTIONS.filter((it) => Math.abs(it.x) <= 120 && Math.abs(it.z) <= 120);
+    for (let i = 0; i < 4 && crossings.length; i++) {
+      const it = crossings.splice(Math.floor(r() * crossings.length), 1)[0];
+      const char = createOfficer(r);
+      this.pedGroup.add(char.group);
+      const sx = r() < 0.5 ? -1 : 1;
+      const sz = r() < 0.5 ? -1 : 1;
+      const x = it.x + sx * 7.6;
+      const z = it.z + sz * 7.6;
+      // Regarde vers le centre du carrefour
+      this.pedestrians.push({ char, fixed: { x, z, ry: Math.atan2(it.x - x, it.z - z) }, directing: i < 2 });
+    }
+    const starts = ROAD_LINES.slice(0, -1);
+    for (let i = 0; i < 4; i++) {
+      const char = createOfficer(r);
+      this.pedGroup.add(char.group);
+      const side = r() < 0.5 ? -1 : 1;
+      const from = starts[Math.floor(r() * starts.length)] + 9;
+      this.pedestrians.push({ char, alongX: r() < 0.5, off: ROAD_LINES[Math.floor(r() * ROAD_LINES.length)] + side * 6.4, from, to: from + 42, t: from + r() * 42, dir: r() < 0.5 ? 1 : -1, speed: 1.2, pause: 0 });
     }
   }
 
@@ -1159,6 +1236,7 @@ export class World {
     }
     this.traffic = [];
     this.nightMaterials = [];
+    this.lampBulbs = [];
   }
 
   /** Heure du jour partagée entre tous les joueurs (dérivée de l'horloge). 0 = minuit. */
@@ -1185,16 +1263,19 @@ export class World {
     // La nuit, on éclaire avec une « lune » froide opposée au soleil
     this.sun.color.set(day > 0.05 ? '#fff1dc' : '#9fb7ff');
     this.sun.intensity = 0.25 + day * 2.9;
-    this.hemi.intensity = 0.25 + day * 0.75;
-    this.hemi.color.set(day > 0.3 ? '#cfe8ff' : '#6b7fb3');
-    this.renderer.toneMappingExposure = 0.35 + day * 0.25;
+    // Nuit plus lisible : ciel nocturne bleuté et exposition relevée (le jour ne change pas)
+    this.hemi.intensity = 0.5 + day * 0.5;
+    this.hemi.color.set(day > 0.3 ? '#cfe8ff' : '#8fa3d9');
+    this.renderer.toneMappingExposure = 0.52 + day * 0.08;
     this.stars.material.opacity = 1 - day;
     const fogColor = new THREE.Color('#0b1324').lerp(new THREE.Color(elev < 0.25 ? '#f2b989' : '#bcd3e6'), day);
     this.scene.fog.color.copy(fogColor);
     const night = 1 - day;
-    for (const m of this.nightMaterials) m.emissiveIntensity = night * 1.4;
-    if (this.lampMat) this.lampMat.emissiveIntensity = night * 3;
-    if (this.glowMat) this.glowMat.opacity = Math.max(0, night - 0.3) * 1.2;
+    for (const m of this.nightMaterials) m.emissiveIntensity = night * 2.4;
+    if (this.lampMat) this.lampMat.emissiveIntensity = night * 5;
+    if (this.glowMat) this.glowMat.opacity = Math.min(1, Math.max(0, night - 0.2) * 1.5);
+    if (this.haloMat) this.haloMat.opacity = Math.max(0, night - 0.2) * 1.1;
+    this.nightLevel = night;
     this.night = night > 0.5;
     setLights(this.night);
 
@@ -1219,11 +1300,18 @@ export class World {
 
     // Passants (seuls ceux proches du joueur sont animés et affichés)
     for (const p of this.pedestrians) {
-      const x = p.alongX ? p.t : p.off;
-      const z = p.alongX ? p.off : p.t;
+      const x = p.fixed ? p.fixed.x : p.alongX ? p.t : p.off;
+      const z = p.fixed ? p.fixed.z : p.alongX ? p.off : p.t;
       const near = Math.abs(x - focus.x) < 120 && Math.abs(z - focus.z) < 120;
       p.char.group.visible = near;
       if (!near) continue;
+      if (p.fixed) {
+        p.char.animate(dt, 0, false);
+        if (p.directing) directTraffic(p.char, time);
+        p.char.group.position.set(x, 0, z);
+        p.char.group.rotation.y = p.fixed.ry + Math.sin(time * 0.4 + x) * 0.5;
+        continue;
+      }
       if (p.pause > 0) {
         p.pause -= dt;
         p.char.animate(dt, 0, false);
@@ -1240,6 +1328,7 @@ export class World {
       p.char.group.rotation.y = p.alongX ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
     }
 
+    this.updateStreetLights(dt, focus);
     this.updateTrafficLights();
     for (const t of this.traffic) {
       // Arrêt au feu rouge / orange avant la ligne d'arrêt du prochain carrefour
@@ -1268,6 +1357,7 @@ export class World {
       else t.car.position.set(t.line - lane, 0, t.t);
       t.car.rotation.y = t.alongX ? (t.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : t.dir > 0 ? 0 : Math.PI;
       spinWheels(t.car, t.v * dt);
+      if (t.police) flashPolice(t.car, time);
     }
 
     // Nationale : les véhicules marquent l'arrêt au péage, la barrière se lève
